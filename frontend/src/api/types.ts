@@ -257,13 +257,20 @@ export interface BluetoothDevice {
   trusted: boolean
   connected: boolean
   audio_playing: boolean
+  track?: {
+    title: string | null
+    artist: string | null
+    album: string | null
+    duration: number | null
+    position: number | null
+  } | null
 }
 
 export interface BluetoothPairingRequest {
   id: string
   device_id: string
   device_name: string
-  kind: 'confirm' | 'authorize'
+  kind: 'confirm' | 'authorize' | 'pin'
   passkey: string | null
 }
 

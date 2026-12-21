@@ -38,6 +38,8 @@ Version 0.6.20 fixes held speaker-volume tracking: known 0–50 values advance u
 
 Version 0.6.21 shortens the continuous Volume Down minimum-resync gesture from 15 seconds to eight seconds, retaining a margin above the measured full-range speaker movement. Normal held-volume tracking and source/mute behaviour are unchanged.
 
+Version 0.6.22 extends touchscreen-approved Bluetooth pairing to headless A2DP sources and adds optional local Wi-Fi displays and controls, stereo levels, spectrum and estimated tempo. Open Settings → External devices → Manage devices to enable access and see the simulator URL. See [External device API v1](EXTERNAL_DEVICE_API.md) and [Pi deployment](docs/pi-deployment.md#upgrading-from-0621).
+
 The display target is the official 7-inch Raspberry Pi Touch Display 2 in landscape at its native 1280×720 resolution. The interface provides persistent Standard, Large and Extra Large display modes for that physical screen, with natural touch scrolling and hidden kiosk scrollbars.
 
 ## What you need on Windows
@@ -206,19 +208,18 @@ guide](docs/visualiser.md).
 ## Bluetooth receiver on Raspberry Pi
 
 Bluetooth is disabled by default on Windows and on a Pi that has not completed
-the one-time v0.6.0 privileged migration. On the audited Debian 13 Pi, a phone
+the one-time v0.6.0 privileged migration. On the audited Debian 13 Pi, an audio device
 acts as the A2DP source and WirePlumber routes it through the existing DAC Pro
 default sink. The FastAPI process never runs Bluetooth shell commands and gets
 no sudo access: it communicates through a strict local socket with a dedicated,
 hardened BlueZ D-Bus helper.
 
 The touchscreen opens a two-minute pairing window, displays any confirmation
-code, remembers only approved phones, and permits one connected phone at a
+code, remembers only approved devices, and permits one connected device at a
 time. Bluetooth activation pauses the existing browser audio without changing
-the queue. Disconnecting a phone never resumes old local audio automatically;
+the queue. Disconnecting a device never resumes old local audio automatically;
 choosing local Library or Jukebox playback exits Bluetooth mode first.
-Phone metadata, AVRCP transport controls and system-wide volume control are not
-part of v0.6.0.
+Bluetooth metadata depends on the sender. Playback remains under the sender’s control.
 
 Do not merely turn on the environment flag. Install and validate the fixed
 service, helper account, socket permissions and WirePlumber fragment using the
@@ -260,7 +261,7 @@ npm.cmd --prefix frontend run build
 
 ## Current scope
 
-The backend provides the incremental catalogue, secure media, authoritative queue, persistent CD diagnostics, hardware-safe background extraction, non-blocking release checks, a strict Bluetooth-helper boundary and demand-driven final-output spectrum analysis. The frontend retains one Chromium audio element and coordinates it with the external phone-audio source; neither Bluetooth nor the visualiser adds a second local player or queue. Playback position and transient selector/Bluetooth presentation state are not saved. Visualiser tuning remains subject to physical display acceptance.
+The backend provides the incremental catalogue, secure media, authoritative queue, persistent CD diagnostics, hardware-safe background extraction, non-blocking release checks, a strict Bluetooth-helper boundary and demand-driven final-output spectrum analysis. The frontend retains one Chromium audio element and coordinates it with the external Bluetooth source; neither Bluetooth nor the visualiser adds a second local player or queue. Playback position and transient selector/Bluetooth presentation state are not saved. Visualiser tuning remains subject to physical display acceptance.
 
 Bluetooth routing, pairing behavior, phone compatibility, RF reliability and visualiser DAC-monitor coverage still require the physical acceptance checks on the Raspberry Pi 5, Touch Display 2, DAC Pro, amplifier and speakers.
 

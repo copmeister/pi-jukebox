@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from dbus_fast import BusType, DBusError, Variant
-from dbus_fast.aio import MessageBus
 from dbus_fast.annotations import DBusObjectPath, DBusStr, DBusUInt16, DBusUInt32
 from dbus_fast.service import ServiceInterface, dbus_method
 
@@ -18,13 +18,19 @@ from pi_jukebox.bluetooth.adapter import (
     safe_device_name,
     supports_a2dp_source,
 )
+from pi_jukebox.bluetooth.models import BluetoothTrack
 
+if TYPE_CHECKING:
+    from dbus_fast.aio import MessageBus
+
+LOGGER = logging.getLogger(__name__)
 BLUEZ_SERVICE = "org.bluez"
 OBJECT_MANAGER = "org.freedesktop.DBus.ObjectManager"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 ADAPTER = "org.bluez.Adapter1"
 DEVICE = "org.bluez.Device1"
 AGENT_MANAGER = "org.bluez.AgentManager1"
+MEDIA_PLAYER = "org.bluez.MediaPlayer1"
 MEDIA_TRANSPORT = "org.bluez.MediaTransport1"
 AGENT_PATH = "/com/copmeister/PiJukebox/Agent"
 A2DP_SERVICE_UUIDS = {
@@ -42,6 +48,29 @@ def _value(properties: dict[str, Any], name: str, default: Any = None) -> Any:
     return value.value if isinstance(value, Variant) else default
 
 
+def media_track(player: dict) -> BluetoothTrack | None:
+    track = _value(player, "Track", {})
+    if not track:
+        return None
+
+    def text(field: str):
+        value = _value(track, field, "")
+        if not isinstance(value, str):
+            return None
+        return " ".join(value.split())[:160] or None
+
+    def seconds(value):
+        return value / 1000 if isinstance(value, int) and 0 <= value < 0xFFFFFFFF else None
+
+    return BluetoothTrack(
+        title=text("Title"),
+        artist=text("Artist"),
+        album=text("Album"),
+        duration=seconds(_value(track, "Duration")) or None,
+        position=seconds(_value(player, "Position")),
+    )
+
+
 class PiJukeboxAgent(ServiceInterface):
     """Display-capable BlueZ agent whose decisions come from the touchscreen."""
 
@@ -54,11 +83,10 @@ class PiJukeboxAgent(ServiceInterface):
         return None
 
     @dbus_method(name="RequestPinCode")
-    def request_pin_code(self, _device: DBusObjectPath) -> DBusStr:
-        raise DBusError(
-            "org.bluez.Error.Rejected",
-            "Legacy PIN entry is not supported by the touchscreen pairing flow.",
-        )
+    async def request_pin_code(self, device: DBusObjectPath) -> DBusStr:
+        if not await self.authorize(str(device), "pin", None):
+            raise DBusError("org.bluez.Error.Rejected", "Legacy pairing was rejected.")
+        return "0000"
 
     @dbus_method(name="DisplayPinCode")
     def display_pin_code(self, _device: DBusObjectPath, _pin_code: DBusStr):
@@ -102,13 +130,13 @@ class PiJukeboxAgent(ServiceInterface):
     async def authorize_service(self, device: DBusObjectPath, uuid: DBusStr):
         if str(uuid).lower() not in A2DP_SERVICE_UUIDS:
             raise DBusError("org.bluez.Error.Rejected", "That Bluetooth service is not allowed.")
-        accepted = await self.authorize(str(device), "authorize", None)
+        accepted = await self.authorize(str(device), "service", None)
         if not accepted:
             raise DBusError("org.bluez.Error.Rejected", "Bluetooth audio was rejected.")
 
     @dbus_method(name="Cancel")
-    def cancel(self):
-        return None
+    async def cancel(self):
+        await self.authorize("", "cancel", None)
 
 
 class BluezAdapter:
@@ -119,6 +147,7 @@ class BluezAdapter:
         self.adapter_path: str | None = None
         self.authorize: PairingAuthorizer | None = None
         self.agent: PiJukeboxAgent | None = None
+        self._restore_connectable = False
 
     def set_authorizer(self, authorize: PairingAuthorizer) -> None:
         self.authorize = authorize
@@ -146,6 +175,8 @@ class BluezAdapter:
     async def initialize(self, alias: str, pairing_timeout_seconds: int) -> None:
         if self.authorize is None:
             raise RuntimeError("The Bluetooth pairing agent is not configured.")
+        from dbus_fast.aio import MessageBus
+
         self.bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
         managed = await self._managed_objects()
         adapters = sorted(path for path, values in managed.items() if ADAPTER in values)
@@ -193,6 +224,23 @@ class BluezAdapter:
             raise RuntimeError("The Bluetooth adapter is unavailable.")
         if enabled:
             await self._set(self.adapter_path, ADAPTER, "Powered", Variant("b", True))
+            adapter = (await self._managed_objects())[self.adapter_path][ADAPTER]
+            sink = "0000110b-0000-1000-8000-00805f9b34fb" in _value(adapter, "UUIDs", [])
+            LOGGER.info(
+                "Opening pairing window: class=%#08x A2DP sink=%s timeout=%ds",
+                _value(adapter, "Class", 0),
+                sink,
+                timeout_seconds,
+            )
+            if not sink:
+                LOGGER.warning("No Audio Sink advertised. Check the WirePlumber session.")
+            if _value(adapter, "Connectable") is False:
+                LOGGER.info("Enabling incoming connections for discovery")
+                try:
+                    await self._set(self.adapter_path, ADAPTER, "Connectable", Variant("b", True))
+                    self._restore_connectable = True
+                except DBusError as exc:
+                    LOGGER.warning("Using BlueZ discoverability defaults: %s", exc.type)
             await self._set(
                 self.adapter_path, ADAPTER, "PairableTimeout", Variant("u", timeout_seconds)
             )
@@ -207,6 +255,9 @@ class BluezAdapter:
         else:
             await self._set(self.adapter_path, ADAPTER, "Discoverable", Variant("b", False))
             await self._set(self.adapter_path, ADAPTER, "Pairable", Variant("b", False))
+            if self._restore_connectable:
+                self._restore_connectable = False
+                await self._set(self.adapter_path, ADAPTER, "Connectable", Variant("b", False))
 
     async def snapshot(self) -> BluezSnapshot:
         if self.adapter_path is None:
@@ -227,6 +278,11 @@ class BluezAdapter:
             if (properties := values.get(MEDIA_TRANSPORT)) is not None
             and _value(properties, "State") == "active"
         }
+        players = {
+            _value(player, "Device"): player
+            for values in managed.values()
+            if (player := values.get(MEDIA_PLAYER)) is not None
+        }
         devices: list[BluezDevice] = []
         for path, values in managed.items():
             properties = values.get(DEVICE)
@@ -243,6 +299,7 @@ class BluezAdapter:
                     trusted=bool(_value(properties, "Trusted", False)),
                     connected=bool(_value(properties, "Connected", False)),
                     audio_playing=path in active_paths,
+                    track=media_track(players.get(path, {})),
                     audio_source_capable=(
                         supports_a2dp_source(_value(properties, "UUIDs", []))
                         or path in transport_paths
@@ -261,7 +318,7 @@ class BluezAdapter:
         snapshot = await self.snapshot()
         return next(
             (device.name for device in snapshot.devices if device.path == path),
-            "Unknown phone",
+            "Unknown device",
         )
 
     async def set_trusted(self, path: str, trusted: bool) -> None:
@@ -272,12 +329,13 @@ class BluezAdapter:
         try:
             await interface.call_connect()
         except DBusError as exc:
-            if exc.type != "org.bluez.Error.AlreadyConnected":
+            if exc.type not in {"org.bluez.Error.AlreadyConnected", "org.bluez.Error.InProgress"}:
+                LOGGER.warning("Connection failed for %s: %s", public_device_id(path), exc.type)
                 raise
 
     async def wait_for_audio_transport(self, path: str) -> bool:
         """Wait briefly for BlueZ to expose the A2DP transport after Device1.Connect."""
-        for _attempt in range(20):
+        for _attempt in range(6):
             managed = await self._managed_objects()
             if any(
                 _value(properties, "Device", "") == path

@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Pi Jukebox · Device simulator</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0d1118;
+        color: #e8edf5;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        color-scheme: dark;
+      }
+      main {
+        width: min(1050px, 94%);
+        margin: 32px auto;
+      }
+      header,
+      .row,
+      .meters {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        justify-content: space-between;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 24px;
+        letter-spacing: -0.7px;
+      }
+      h2 {
+        line-height: 1.15;
+        font-size: 26px;
+        margin: 6px 0;
+      }
+      small,
+      summary {
+        font-weight: 650;
+        text-transform: uppercase;
+        font-size: 11px;
+        letter-spacing: 1.6px;
+        color: #93b4d2;
+      }
+      p {
+        color: #aab9cc;
+      }
+      #status {
+        color: #6bddc7;
+      }
+      section,
+      details,
+      form {
+        padding: 22px;
+        border-radius: 16px;
+        background: #161e29;
+        border: 1px solid #273343;
+        margin-top: 16px;
+      }
+      input,
+      button,
+      select {
+        min-width: 0;
+        border: 1px solid #3a495b;
+        border-radius: 8px;
+        background: #202c3b;
+        color: inherit;
+        padding: 9px 12px;
+        font: inherit;
+        accent-color: #6bddc7;
+      }
+      button,
+      select,
+      summary {
+        cursor: pointer;
+      }
+      button:enabled:hover {
+        border-color: #6bddc7;
+      }
+      button:disabled,
+      input:disabled,
+      select:disabled {
+        opacity: 0.38;
+        cursor: default;
+      }
+      .primary {
+        background: #6bddc7;
+        color: #0d2026;
+        font-weight: 650;
+      }
+      #key {
+        flex: 1;
+        min-width: 170px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      section {
+        min-width: 0;
+        display: grid;
+        gap: 18px;
+        align-content: start;
+      }
+      .cover {
+        width: 100px;
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        background: repeating-radial-gradient(#263d50 0 2px, #142434 3px 5px);
+        overflow: hidden;
+      }
+      .cover > * {
+        grid-area: 1/1;
+      }
+      .cover span {
+        background: #6bddc7;
+        color: #183241;
+        width: 44px;
+        height: 44px;
+        text-align: center;
+        line-height: 44px;
+        border-radius: 50%;
+        font-weight: bold;
+      }
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .meta {
+        flex: 1;
+        min-width: 120px;
+        overflow-wrap: anywhere;
+      }
+      input[type="range"],
+      meter {
+        padding: 0;
+        flex: 1;
+        width: 100%;
+        min-width: 70px;
+      }
+      meter {
+        height: 22px;
+      }
+      output {
+        font:
+          13px ui-monospace,
+          monospace;
+      }
+      #fft {
+        height: 152px;
+        display: flex;
+        align-items: flex-end;
+        gap: 3px;
+        background: linear-gradient(#293445 1px, transparent 1px) 0 0/100% 25%;
+      }
+      #fft i {
+        flex: 1;
+        min-height: 2px;
+        background: linear-gradient(to top, #36bbac, #8edec9 80%, #ffc573);
+        border-radius: 3px 3px 0 0;
+      }
+      #beat {
+        height: 14px;
+        width: 14px;
+        border-radius: 50%;
+        background: #39546b;
+      }
+      #beat.on {
+        background: #ffc573;
+        box-shadow: 0 0 16px #ffb45c;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 300px;
+        overflow: auto;
+        font-size: 12px;
+        color: #aab9cc;
+      }
+      #result {
+        color: #ffc573;
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #station {
+        max-width: 100%;
+      }
+      @media (max-width: 820px) {
+        .grid {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        section,
+        form {
+          padding: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <small>Pi Jukebox / Protocol v1</small>
+          <h1>Device simulator</h1>
+        </div>
+        <strong id="status" role="status">Disconnected</strong>
+      </header>
+      <form class="row" id="login">
+        <label for="key">Access key</label
+        ><input
+          type="password"
+          id="key"
+          autocomplete="off"
+          maxlength="24"
+          required
+          placeholder="From Settings → External devices"
+        />
+        <button class="primary" id="connect">Connect</button
+        ><button type="button" id="disconnect">Disconnect</button>
+      </form>
+      <div class="grid">
+        <section>
+          <div class="row">
+            <div class="cover">
+              <span>PJ</span><img id="art" alt="" hidden />
+            </div>
+            <div class="meta">
+              <small id="source">No source</small>
+              <h2 id="title">Waiting for player</h2>
+              <p id="artist"></p>
+              <p id="album"></p>
+            </div>
+          </div>
+          <div class="row">
+            <output id="elapsed">–:––</output
+            ><input
+              aria-label="Seek"
+              type="range"
+              id="seek"
+              min="0"
+              max="1"
+              value="0"
+            /><output id="duration">–:––</output>
+          </div>
+          <div class="row" id="transport">
+            <button data-cmd="previous">Previous</button
+            ><button class="primary" data-cmd="toggle" id="toggle">Play</button
+            ><button data-cmd="next">Next</button
+            ><button data-cmd="stop">Stop</button>
+          </div>
+          <div>
+            <small>Player volume</small>
+            <div class="row">
+              <button data-cmd="volume_down">−</button
+              ><input
+                aria-label="Volume"
+                type="range"
+                id="volume"
+                min="0"
+                max="1"
+                step=".01"
+              /><button data-cmd="volume_up">+</button
+              ><button id="mute" data-cmd="mute">Mute</button>
+            </div>
+          </div>
+          <div class="row">
+            <select id="station" aria-label="Playback source"></select
+            ><button id="switch">Switch source</button>
+          </div>
+          <div>
+            <p id="bluetooth"></p>
+            <p id="queue"></p>
+            <p id="speaker"></p>
+            <output id="result" role="status"></output>
+          </div>
+        </section>
+        <section>
+          <div class="row">
+            <small>Output monitor</small
+            ><label><input type="checkbox" checked id="audio" />Analyse</label
+            ><output id="monitor">Idle</output>
+          </div>
+          <div>
+            <div class="meters">
+              L <meter id="left"></meter><output id="leftDb"></output>
+            </div>
+            <div class="meters">
+              R <meter id="right"></meter><output id="rightDb"></output>
+            </div>
+            <small>RMS / peak · dBFS</small>
+          </div>
+          <div>
+            <div id="fft"></div>
+            <div class="row" style="justify-content: space-between">
+              <small id="low"></small><small id="high"></small>
+            </div>
+          </div>
+          <div class="row">
+            <span id="beat"></span><strong id="bpm"></strong>
+            <p id="confidence"></p>
+          </div>
+          <div class="row">
+            <label
+              >Bands
+              <select id="bands">
+                <option>8</option>
+                <option>16</option>
+                <option selected>32</option>
+                <option>64</option>
+              </select></label
+            >
+            <label
+              >Rate
+              <select id="rate">
+                <option>1</option>
+                <option>5</option>
+                <option>10</option>
+                <option selected>20</option>
+                <option>30</option></select
+              >Hz</label
+            >
+          </div>
+        </section>
+      </div>
+      <details id="inspector">
+        <summary>Message inspector · last 60 incoming frames</summary>
+        <label><input id="freeze" type="checkbox" />Freeze view</label>
+        <pre id="log"></pre>
+      </details>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const text = (id, value) => ($(id).textContent = value);
+      let socket,
+        retry,
+        attempt = 0,
+        id = 0,
+        state = {},
+        artPath,
+        blobUrl,
+        onset,
+        beatTimer,
+        sourceList = "",
+        key = "";
+      const log = [];
+      function send(data) {
+        if (socket?.readyState === WebSocket.OPEN)
+          socket.send(JSON.stringify(data));
+      }
+      function subscribe() {
+        const topics = ["playback", "queue", "speaker", "bluetooth"];
+        if ($("audio").checked) topics.push("beat", "spectrum", "levels");
+        send({
+          type: "subscribe",
+          topics,
+          hz: +$("rate").value,
+          bands: +$("bands").value,
+        });
+        renderAudio({ status: $("audio").checked ? "Waiting" : "Off" });
+      }
+      function command(name, value, station) {
+        send({ type: "command", name, value, station, id: String(++id) });
+      }
+      function renderAudio(m) {
+        text("monitor", m.status);
+        for (const channel of ["left", "right"]) {
+          const l = m.levels?.[channel];
+          $(channel).value = l ? Math.max(0, (l.rms_dbfs + 60) / 60) : 0;
+          text(
+            channel + "Db",
+            l
+              ? l.rms_dbfs.toFixed(1) + " / " + l.peak_dbfs.toFixed(1)
+              : "— / —",
+          );
+        }
+        const fft = $("fft"),
+          values = m.spectrum ?? Array(+$("bands").value).fill(0);
+        if (fft.children.length !== values.length)
+          fft.replaceChildren(...values.map(() => document.createElement("i")));
+        values.forEach(
+          (v, i) => (fft.children[i].style.height = v * 100 + "%"),
+        );
+        text("bpm", (m.beat?.bpm ?? "—") + " BPM");
+        text(
+          "confidence",
+          m.beat?.confidence != null
+            ? Math.round(m.beat.confidence * 100) + "% confidence"
+            : "",
+        );
+        if (m.beat?.onset_ms && m.beat.onset_ms !== onset) {
+          onset = m.beat.onset_ms;
+          $("beat").className = "on";
+          clearTimeout(beatTimer);
+          beatTimer = setTimeout(() => ($("beat").className = ""), 130);
+        }
+      }
+      async function artwork(path) {
+        if (artPath === path) return;
+        artPath = path;
+        $("art").hidden = true;
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        if (!path || !/^\/v1\/artwork\/\d+$/.test(path)) return;
+        try {
+          const response = await fetch(path, {
+            headers: { Authorization: "Bearer " + key },
+          });
+          if (!response.ok) return;
+          const blob = await response.blob();
+          if (artPath !== path) return;
+          blobUrl = URL.createObjectURL(blob);
+          $("art").src = blobUrl;
+          $("art").hidden = false;
+        } catch {
+          artPath = null;
+        }
+      }
+      const clock = (t) =>
+        t == null
+          ? "–:––"
+          : Math.floor(t / 60) +
+            ":" +
+            String(Math.floor(t % 60)).padStart(2, "0");
+      function render() {
+        const p = state.playback ?? {},
+          bt = state.bluetooth,
+          q = state.queue,
+          s = state.speaker,
+          c = p.controls ?? [];
+        text(
+          "source",
+          p.source ? p.source + " · " + p.status : "Player offline",
+        );
+        text(
+          "title",
+          p.title ??
+            p.radio?.name ??
+            (p.source === "bluetooth"
+              ? (bt?.name ?? "Bluetooth")
+              : "No track selected"),
+        );
+        text("artist", p.artist ?? p.radio?.text ?? "");
+        text("album", p.album ?? (p.title ? p.radio?.name : "") ?? "");
+        artwork(p.artwork);
+        text("elapsed", clock(p.position));
+        text("duration", clock(p.duration));
+        if (document.activeElement !== $("seek")) {
+          $("seek").max = p.duration ?? 1;
+          $("seek").value = p.position ?? 0;
+        }
+        $("seek").disabled = !c.includes("seek");
+        $("volume").disabled = !c.includes("volume");
+        if (document.activeElement !== $("volume"))
+          $("volume").value = p.volume ?? 0;
+        text("toggle", p.status === "playing" ? "Pause" : "Play");
+        $("mute").dataset.cmd = p.muted ? "unmute" : "mute";
+        text("mute", p.muted ? "Unmute" : "Mute");
+        document
+          .querySelectorAll("[data-cmd]")
+          .forEach((b) => (b.disabled = !c.includes(b.dataset.cmd)));
+        const options = [
+          ...(p.sources ?? [])
+            .filter((x) => x !== "radio")
+            .map((x) => [x, x === "local" ? "Local queue" : "Bluetooth"]),
+          ...(p.stations ?? []).map((x) => ["radio/" + x.id, x.name]),
+        ];
+        if (JSON.stringify(options) !== sourceList) {
+          sourceList = JSON.stringify(options);
+          $("station").replaceChildren(
+            ...options.map(([v, label]) => new Option(label, v)),
+          );
+        }
+        $("switch").disabled = $("station").disabled = !c.includes("source");
+        text(
+          "bluetooth",
+          "Bluetooth · " +
+            [bt?.state ?? "—", bt?.name].filter(Boolean).join(" · "),
+        );
+        text(
+          "queue",
+          "Up next · " +
+            (q?.count ?? "—") +
+            (q?.upcoming?.length ? " · " + q.upcoming[0].title : ""),
+        );
+        text(
+          "speaker",
+          "Edifier estimate · " +
+            (s?.steps ?? "—") +
+            (s?.muted ? " · muted" : ""),
+        );
+      }
+      function reset() {
+        clearTimeout(retry);
+        if (socket) {
+          socket.onclose = socket.onmessage = socket.onopen = null;
+          socket.close();
+          socket = null;
+        }
+        state = {};
+        render();
+        renderAudio({ status: "Idle" });
+        text("status", "Disconnected");
+        text("result", "");
+      }
+      function connect() {
+        reset();
+        text("status", "Connecting…");
+        const ws = (socket = new WebSocket("ws://" + location.host + "/v1/ws"));
+        ws.onopen = () => send({ type: "auth", v: 1, token: key });
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          log.unshift(e.data);
+          if (log.length > 60) log.pop();
+          if (m.type === "hello") {
+            attempt = 0;
+            text("status", "Connected");
+            text("connect", "Reconnect");
+            text("low", m.min_hz + " Hz");
+            text("high", m.max_hz + " Hz");
+            subscribe();
+          } else if (m.type === "snapshot" || m.type === "state") {
+            state = m.type === "snapshot" ? m.data : { ...state, ...m.data };
+            render();
+          } else if (m.type === "audio") renderAudio(m);
+          else if (m.type === "ack" || m.type === "error")
+            text("result", m.type === "ack" ? "Accepted #" + m.id : m.code);
+        };
+        ws.onclose = (e) => {
+          reset();
+          if (e.code === 4401) {
+            text("status", "Check your access key");
+            return;
+          }
+          text("status", "Disconnected · retrying");
+          retry = setTimeout(connect, Math.min(15000, 1000 * 2 ** attempt++));
+        };
+      }
+      $("login").onsubmit = (e) => {
+        e.preventDefault();
+        key = $("key").value.trim();
+        attempt = 0;
+        connect();
+      };
+      $("disconnect").onclick = reset;
+      for (const name of ["bands", "rate", "audio"])
+        $(name).onchange = subscribe;
+      document
+        .querySelectorAll("[data-cmd]")
+        .forEach((b) => (b.onclick = () => command(b.dataset.cmd)));
+      for (const name of ["volume", "seek"])
+        $(name).onchange = (e) => {
+          command(name, +e.target.value);
+          e.target.blur();
+        };
+      $("switch").onclick = () => {
+        const [source, station] = $("station").value.split("/");
+        command("source", source, station);
+      };
+      setInterval(() => {
+        if ($("inspector").open && !$("freeze").checked)
+          text("log", log.join("\n\n"));
+      }, 300);
+      reset();
+    </script>
+  </body>
+</html>

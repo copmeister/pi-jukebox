@@ -38,10 +38,10 @@ export function NowPlayingScreen({
           </div>
           <div className="now-playing-copy">
             <p className="eyebrow">Bluetooth receiver</p>
-            <h1>{device?.name ?? 'Waiting for a phone'}</h1>
+            <h1>{device?.name ?? 'Waiting for a Bluetooth device'}</h1>
             <p className="now-playing-artist">{bluetooth.status.message}</p>
             <p className="now-playing-album">
-              Playback is controlled on the connected phone.
+              Playback is controlled on the connected device.
             </p>
             <div className="now-playing-actions">
               <button

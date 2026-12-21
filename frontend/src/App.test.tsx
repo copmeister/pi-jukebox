@@ -123,8 +123,8 @@ const cdStatus = {
 }
 
 const updateStatus = {
-  installed_version: '0.6.21',
-  latest_version: '0.6.21',
+  installed_version: '0.6.22',
+  latest_version: '0.6.22',
   checking: false,
   installing: false,
   update_available: false,
@@ -237,7 +237,7 @@ describe('App catalogue interface', () => {
             mode_active: true,
             state: 'not_connected',
             message:
-              'Bluetooth mode is ready. Connect a trusted phone or pair a new one.',
+              'Bluetooth mode is ready. Connect a trusted device or pair a new one.',
           }
           return jsonResponse(currentBluetoothStatus)
         }
@@ -457,7 +457,7 @@ describe('App catalogue interface', () => {
       screen.getByRole('heading', { name: 'Insert an audio CD' }),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(await screen.findByText('Pi Jukebox 0.6.21')).toBeInTheDocument()
+    expect(await screen.findByText('Pi Jukebox 0.6.22')).toBeInTheDocument()
   })
 
   it('shows clean disc headings for a genuinely multi-disc album', async () => {
@@ -937,6 +937,32 @@ describe('App catalogue interface', () => {
     ).toBe(false)
   })
 
+  it('shows a touchscreen-only legacy PIN prompt for a turntable', async () => {
+    currentBluetoothStatus = {
+      ...availableBluetoothStatus,
+      mode_active: true,
+      state: 'pairing',
+      pairable: true,
+      pending_pairing: {
+        id: 'a'.repeat(24),
+        device_id: 'b'.repeat(16),
+        device_name: 'Vinyl Deck',
+        kind: 'pin',
+        passkey: null,
+      },
+    }
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Jukebox' })
+    await user.click(
+      screen.getByRole('button', { name: 'Open Bluetooth receiver controls' }),
+    )
+    expect(await screen.findByText('Vinyl Deck')).toBeInTheDocument()
+    expect(screen.getByText(/Use legacy PIN 0000/)).toBeInTheDocument()
+    expect(screen.getByText('Pair a device')).toBeInTheDocument()
+    expect(screen.getByText('Trusted devices')).toBeInTheDocument()
+  })
+
   it('pauses local playback for Bluetooth and keeps the local queue item paused', async () => {
     currentBluetoothStatus = availableBluetoothStatus
     const user = userEvent.setup()
@@ -962,7 +988,7 @@ describe('App catalogue interface', () => {
     )
     expect(
       within(screen.getByRole('region', { name: 'Mini player' })).getByText(
-        'Waiting for a phone',
+        'Waiting for a Bluetooth device',
       ),
     ).toBeInTheDocument()
 

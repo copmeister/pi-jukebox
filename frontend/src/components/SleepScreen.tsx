@@ -5,6 +5,7 @@ interface SleepScreenProps {
   trackTitle?: string
   trackArtist?: string
   bluetoothAudio?: boolean
+  deviceName?: string
   speakerState?: SpeakerState
   onWake: () => void
 }
@@ -19,6 +20,7 @@ export function SleepScreen({
   trackTitle,
   trackArtist,
   bluetoothAudio = false,
+  deviceName,
   speakerState,
   onWake,
 }: SleepScreenProps) {
@@ -62,6 +64,7 @@ export function SleepScreen({
       ) : bluetoothAudio ? (
         <span className="sleep-screen__track">
           <strong>Bluetooth audio</strong>
+          {deviceName && <small>{deviceName}</small>}
         </span>
       ) : null}
       <span>Tap anywhere to wake</span>

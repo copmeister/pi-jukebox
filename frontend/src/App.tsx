@@ -1,3 +1,4 @@
+import { useDeviceBridge } from './external/bridge'
 import { useState } from 'react'
 import { AudioPlayerProvider, useAudioPlayer } from './audio/AudioPlayerContext'
 import { sleepPhysicalDisplay, wakePhysicalDisplay } from './api/client'
@@ -43,6 +44,7 @@ function AppContent({ sleeping, onSleep, onWake }: AppContentProps) {
   const bluetooth = useBluetooth()
   const player = useAudioPlayer()
   const speaker = useSpeakerStatus()
+  useDeviceBridge({ player, bluetooth, queue, speaker: speaker.state })
 
   const sleep = () => {
     onSleep()
@@ -222,6 +224,9 @@ function AppContent({ sleeping, onSleep, onWake }: AppContentProps) {
                 ? (radioNowPlayingText(player.radioNowPlaying) ?? 'Live Radio')
                 : player.currentTrack?.artist
               : undefined
+          }
+          deviceName={
+            bluetooth.status.devices.find((device) => device.connected)?.name
           }
           bluetoothAudio={bluetooth.status.state === 'audio_playing'}
           onWake={wake}

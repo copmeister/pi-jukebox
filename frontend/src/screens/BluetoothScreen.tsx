@@ -28,7 +28,7 @@ export function BluetoothScreen() {
       <div className="screen bluetooth-screen">
         <div className="screen-header">
           <div>
-            <p className="eyebrow">Phone audio</p>
+            <p className="eyebrow">Wireless audio</p>
             <h1>Bluetooth</h1>
           </div>
         </div>
@@ -56,9 +56,9 @@ export function BluetoothScreen() {
     <div className="screen bluetooth-screen">
       <div className="screen-header bluetooth-header">
         <div>
-          <p className="eyebrow">Phone audio</p>
+          <p className="eyebrow">Wireless audio</p>
           <h1>Bluetooth</h1>
-          <p>Play audio from one paired phone through the jukebox speakers.</p>
+          <p>Play audio from one paired device through the jukebox speakers.</p>
         </div>
         <button
           type="button"
@@ -96,13 +96,18 @@ export function BluetoothScreen() {
           <div>
             <p className="eyebrow">Confirm on this screen</p>
             <h2>{pending.device_name}</h2>
-            {pending.passkey ? (
+            {pending.kind === 'pin' ? (
               <p>
-                Does this code match the phone?{' '}
+                Use legacy PIN 0000? Accept only for a device you just put in
+                pairing mode.
+              </p>
+            ) : pending.passkey ? (
+              <p>
+                Does this code match the device?{' '}
                 <strong className="bluetooth-passkey">{pending.passkey}</strong>
               </p>
             ) : (
-              <p>Allow this phone to use the jukebox speakers?</p>
+              <p>Allow this device to use the jukebox speakers?</p>
             )}
           </div>
           <div className="bluetooth-card-actions">
@@ -129,11 +134,11 @@ export function BluetoothScreen() {
       <div className="bluetooth-grid">
         <section className="bluetooth-card">
           <div>
-            <p className="eyebrow">Pair a phone</p>
+            <p className="eyebrow">Pair a device</p>
             <h2>{status.adapter_alias ?? 'Pi Jukebox'}</h2>
             <p>
               {status.pairable
-                ? `Visible for ${status.pairing_seconds_remaining} seconds. Open Bluetooth settings on the phone.`
+                ? `Visible for ${status.pairing_seconds_remaining} seconds. Select Pi Jukebox or start pairing on your turntable.`
                 : 'Pairing is off until you deliberately open a short pairing window.'}
             </p>
           </div>
@@ -162,10 +167,10 @@ export function BluetoothScreen() {
 
         <section className="bluetooth-card">
           <div>
-            <p className="eyebrow">Trusted phones</p>
+            <p className="eyebrow">Trusted devices</p>
             <h2>{trustedDevices.length || 'None yet'}</h2>
             <p>
-              Only phones accepted on this touchscreen are remembered and may
+              Only devices accepted on this touchscreen are remembered and may
               reconnect.
             </p>
           </div>
@@ -246,7 +251,7 @@ export function BluetoothScreen() {
 
       <p className="settings-note">
         Bluetooth changes the audio source only. Jukebox music volume, queues
-        and playback position are not controlled by the phone.
+        and playback position are not controlled by the device.
       </p>
     </div>
   )

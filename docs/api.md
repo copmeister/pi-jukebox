@@ -89,15 +89,15 @@ The browser never receives GitHub credentials, release URLs, filesystem destinat
 | Method and path | Meaning |
 | --- | --- |
 | `GET /api/bluetooth/status` | Safe availability, receiver state, pairing window, eligible trusted A2DP audio sources and pending touchscreen confirmation. |
-| `POST /api/bluetooth/activate` | Pause local presentation and make trusted-phone connections available. |
-| `POST /api/bluetooth/deactivate` | Disconnect phone audio, cancel pairing and return to local mode. |
+| `POST /api/bluetooth/activate` | Pause local presentation and make trusted-device connections available. |
+| `POST /api/bluetooth/deactivate` | Disconnect device audio, cancel pairing and return to local mode. |
 | `POST /api/bluetooth/pairing/start` | Open the bounded 120-second discoverable/pairable window. |
 | `POST /api/bluetooth/pairing/cancel` | Close pairing and reject a pending confirmation. |
 | `POST /api/bluetooth/pairing/{request_id}/accept` | Accept the exact live touchscreen confirmation. |
 | `POST /api/bluetooth/pairing/{request_id}/reject` | Reject the exact live touchscreen confirmation. |
-| `POST /api/bluetooth/devices/{device_id}/connect` | Connect one already paired and trusted phone, disconnecting another first. |
-| `POST /api/bluetooth/devices/{device_id}/disconnect` | Disconnect the selected trusted phone. |
-| `DELETE /api/bluetooth/devices/{device_id}` | Disconnect and forget the selected phone. |
+| `POST /api/bluetooth/devices/{device_id}/connect` | Connect one already paired and trusted device, disconnecting another first. |
+| `POST /api/bluetooth/devices/{device_id}/disconnect` | Disconnect the selected trusted device. |
+| `DELETE /api/bluetooth/devices/{device_id}` | Disconnect and forget the selected device. |
 
 Every mutation requires `X-Pi-Jukebox-Action: bluetooth-control`; the header is
 not a credential, but ensures a foreign browser origin must pass the configured
@@ -105,3 +105,7 @@ CORS preflight. IDs are short-lived or opaque hashes resolved only inside the
 helper. The API never accepts MAC addresses, D-Bus paths, shell commands or
 audio destinations. On Windows and unmigrated Pis, status remains safely
 `unavailable` and mutations return 503 without affecting local playback.
+
+## External devices (0.6.22)
+
+The LAN service has a separate route table. See [External device API v1](../EXTERNAL_DEVICE_API.md) for discovery, authenticated WS /v1/ws, GET /v1/artwork/{id}, the simulator and client examples. Only the loopback kiosk uses WS /api/devices/player and POST /api/devices/{status,enable,rotate,disable}. Management requires the local Origin, a loopback Host and peer, and X-Jukebox: touchscreen. The response includes a secret and must never be logged. Bluetooth pairing requests now also support kind pin, and a trusted connected device may supply optional track metadata.

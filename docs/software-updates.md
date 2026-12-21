@@ -728,3 +728,7 @@ filename check in the release procedure prevents publication if a compatible
 `cp313` manylinux NumPy wheel was not collected. Installation remains fully
 offline through the existing per-release wheelhouse and does not alter
 PipeWire, WirePlumber, Bluetooth or any system service.
+
+## 0.6.22 external devices
+
+Use the existing runbook with release_version=0.6.22 and the reviewed merged SHA. Verify the application wheel lists pi_jukebox/external/simulator.html, the external Python modules, and the normal frontend build. Publish only the standard archive and manifest. No service files, system Bluetooth changes or third asset are required. See [upgrade and rollback checks](pi-deployment.md#upgrading-from-0621).

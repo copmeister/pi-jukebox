@@ -17,6 +17,15 @@ class BluetoothPlaybackState(StrEnum):
     ERROR = "error"
 
 
+class BluetoothTrack(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    title: str | None = Field(None, max_length=160)
+    artist: str | None = Field(None, max_length=160)
+    album: str | None = Field(None, max_length=160)
+    duration: float | None = Field(None, ge=0)
+    position: float | None = Field(None, ge=0)
+
+
 class BluetoothDevice(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -26,6 +35,7 @@ class BluetoothDevice(BaseModel):
     trusted: bool
     connected: bool
     audio_playing: bool
+    track: BluetoothTrack | None = None
 
 
 class BluetoothPairingRequest(BaseModel):
@@ -34,7 +44,7 @@ class BluetoothPairingRequest(BaseModel):
     id: str = Field(pattern=r"^[0-9a-f]{24}$")
     device_id: str = Field(pattern=r"^[0-9a-f]{16}$")
     device_name: str = Field(min_length=1, max_length=80)
-    kind: str = Field(pattern=r"^(confirm|authorize)$")
+    kind: str = Field(pattern=r"^(confirm|authorize|pin)$")
     passkey: str | None = Field(default=None, pattern=r"^\d{6}$")
 
 
