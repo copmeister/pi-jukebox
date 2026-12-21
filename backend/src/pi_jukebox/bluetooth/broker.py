@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from pi_jukebox.bluetooth.models import (
     BluetoothPlaybackState,
     BluetoothStatus,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 class AdapterControl(Protocol):
@@ -69,7 +72,7 @@ class BluetoothBroker:
         self.mode_active = False
         self.pairing_deadline = 0.0
         self.pending: PendingAuthorization | None = None
-        self.approved_paths: set[str] = set()
+        self.approved_paths: dict[str, float] = {}
         self.active_device_path: str | None = None
         self._pairing_timer: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
@@ -106,10 +109,12 @@ class BluetoothBroker:
         except asyncio.CancelledError:
             return
         finally:
-            self._pairing_timer = None
+            if self._pairing_timer is asyncio.current_task():
+                self._pairing_timer = None
 
     async def _deactivate_locked(self) -> None:
         self.mode_active = False
+        self.approved_paths.clear()
         self.active_device_path = None
         self.pairing_deadline = 0.0
         self._cancel_timer()
@@ -122,24 +127,42 @@ class BluetoothBroker:
 
     async def authorize(self, device_path: str, kind: str, passkey: str | None) -> bool:
         async with self._lock:
+            if kind == "cancel":
+                LOGGER.info("Pairing cancelled by BlueZ")
+                self._reject_pending()
+                self.approved_paths.clear()
+                return False
             snapshot = await self.adapter.snapshot()
             existing = next(
                 (device for device in snapshot.devices if device.path == device_path), None
             )
-            if self.mode_active and (
-                device_path in self.approved_paths
-                or (existing and existing.trusted and existing.audio_source_capable)
-            ):
-                return True
+            identifier = public_device_id(device_path)
+            if self.mode_active and kind == "service":
+                if self.approved_paths.get(device_path, 0) > monotonic() or (
+                    existing
+                    and existing.paired
+                    and existing.trusted
+                    and existing.audio_source_capable
+                ):
+                    return True
+                kind = "authorize"
+            if kind == "authorize" and self.approved_paths.get(device_path, 0) > monotonic():
+                return self.mode_active
             remaining = self._remaining_seconds()
             if not self.mode_active or remaining <= 0:
+                LOGGER.warning("Rejected %s for %s outside pairing window", kind, identifier)
                 return False
             if self.pending is not None:
-                if self.pending.device_path == device_path:
+                if (
+                    self.pending.device_path == device_path
+                    and self.pending.request.kind == kind
+                    and self.pending.request.passkey == passkey
+                ):
                     decision = self.pending.decision
                 else:
                     return False
             else:
+                LOGGER.info("Awaiting touchscreen approval for %s (%s)", identifier, kind)
                 request = BluetoothPairingRequest(
                     id=secrets.token_hex(12),
                     device_id=public_device_id(device_path),
@@ -158,10 +181,14 @@ class BluetoothBroker:
         except TimeoutError:
             accepted = False
         async with self._lock:
-            if self.pending is not None and self.pending.decision is decision:
-                self.pending = None
+            if self.pending is None or self.pending.decision is not decision:
+                return accepted and self.approved_paths.get(device_path, 0) > monotonic()
+            self.pending = None
+            accepted = accepted and self.mode_active and monotonic() < self.pairing_deadline
+            LOGGER.info("Pairing decision for %s: accepted=%s", identifier, accepted)
             if accepted:
-                self.approved_paths.add(device_path)
+                # Bound the grace period for SDP discovery and the follow-up service request.
+                self.approved_paths[device_path] = monotonic() + 30
                 self.pairing_deadline = 0.0
                 self._cancel_timer()
                 await self.adapter.set_pairing(False, self.pairing_timeout_seconds)
@@ -176,23 +203,42 @@ class BluetoothBroker:
 
     async def _snapshot_and_reconcile(self) -> BluezSnapshot:
         snapshot = await self.adapter.snapshot()
+        for path, deadline in list(self.approved_paths.items()):
+            if deadline <= monotonic():
+                LOGGER.warning(
+                    "No confirmed A2DP pairing for %s before timeout", public_device_id(path)
+                )
+                del self.approved_paths[path]
         for device in snapshot.devices:
-            if (
-                device.path in self.approved_paths
-                and device.audio_source_capable
-                and device.paired
-                and not device.trusted
-            ):
-                await self.adapter.set_trusted(device.path, True)
-                await self.adapter.connect(device.path)
-                await self.adapter.wait_for_audio_transport(device.path)
+            if device.path in self.approved_paths and device.audio_source_capable and device.paired:
+                if not device.trusted:
+                    await self.adapter.set_trusted(device.path, True)
+                del self.approved_paths[device.path]
+                LOGGER.info("Approved paired A2DP source %s", device.id)
+                if not device.audio_playing:
+                    await self.adapter.connect(device.path)
+                    if not await self.adapter.wait_for_audio_transport(device.path):
+                        LOGGER.warning("Waiting for incoming A2DP media from %s", device.id)
                 snapshot = await self.adapter.snapshot()
                 break
 
+        # BlueZ can report Connected before the agent has made its decision.
+        # Never promote such a link to the active playback source.
+        for device in snapshot.devices:
+            if (
+                device.connected
+                and device.audio_source_capable
+                and not (device.paired and device.trusted)
+                and not self._remaining_seconds()
+                and device.path not in self.approved_paths
+            ):
+                LOGGER.warning("Disconnecting unapproved audio source %s", device.id)
+                await self.adapter.disconnect(device.path)
+                snapshot = await self.adapter.snapshot()
         connected = [
             device
             for device in snapshot.devices
-            if device.audio_source_capable and device.connected
+            if device.audio_source_capable and device.connected and device.paired and device.trusted
         ]
         if not self.mode_active:
             self.active_device_path = None
@@ -233,6 +279,9 @@ class BluetoothBroker:
                 trusted=device.trusted,
                 connected=device.connected,
                 audio_playing=device.audio_playing,
+                track=device.track
+                if device.connected and device.trusted and device.paired
+                else None,
             )
             for device in visible
         ]
@@ -261,10 +310,10 @@ class BluetoothBroker:
                 message = f"Playing audio from {connected.name}."
             elif connected:
                 state = BluetoothPlaybackState.CONNECTED
-                message = f"Connected to {connected.name}. Start audio on the phone."
+                message = f"Connected to {connected.name}. Start audio on the device."
             else:
                 state = BluetoothPlaybackState.NOT_CONNECTED
-                message = "Bluetooth mode is ready. Connect a trusted phone or pair a new one."
+                message = "Bluetooth mode is ready. Connect a trusted device or pair a new one."
             return BluetoothStatus(
                 available=True,
                 mode_active=self.mode_active,
@@ -282,6 +331,9 @@ class BluetoothBroker:
     async def activate(self) -> BluetoothStatus:
         async with self._lock:
             self.mode_active = True
+            self._cancel_timer()
+            self.pairing_deadline = 0
+            self._reject_pending()
             await self.adapter.set_pairing(False, self.pairing_timeout_seconds)
         return await self.status()
 
@@ -295,8 +347,14 @@ class BluetoothBroker:
             self.mode_active = True
             self._cancel_timer()
             self._reject_pending()
+            self.approved_paths.clear()
+            self.pairing_deadline = 0
+            try:
+                await self.adapter.set_pairing(True, self.pairing_timeout_seconds)
+            except Exception:
+                await self.adapter.set_pairing(False, self.pairing_timeout_seconds)
+                raise
             self.pairing_deadline = monotonic() + self.pairing_timeout_seconds
-            await self.adapter.set_pairing(True, self.pairing_timeout_seconds)
             self._pairing_timer = asyncio.create_task(self._pairing_timeout())
         return await self.status()
 
@@ -338,7 +396,7 @@ class BluetoothBroker:
             self.mode_active = True
             device = await self._device(device_id)
             if not device.paired or not device.trusted:
-                raise BluetoothConflict("Only a paired and trusted phone can be connected.")
+                raise BluetoothConflict("Only a paired and trusted device can be connected.")
             snapshot = await self.adapter.snapshot()
             for connected in snapshot.devices:
                 if (
@@ -348,7 +406,8 @@ class BluetoothBroker:
                 ):
                     await self.adapter.disconnect(connected.path)
             await self.adapter.connect(device.path)
-            await self.adapter.wait_for_audio_transport(device.path)
+            if not await self.adapter.wait_for_audio_transport(device.path):
+                LOGGER.warning("Connected %s but no A2DP transport yet", device.id)
             self.active_device_path = device.path
         return await self.status()
 
@@ -368,7 +427,7 @@ class BluetoothBroker:
                 await self.adapter.disconnect(device.path)
             if self.active_device_path == device.path:
                 self.active_device_path = None
-            self.approved_paths.discard(device.path)
+            self.approved_paths.pop(device.path, None)
             await self.adapter.forget(device.path)
         return await self.status()
 

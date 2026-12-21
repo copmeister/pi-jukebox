@@ -2,8 +2,10 @@ import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
+from dbus_fast import Variant
 from pi_jukebox.bluetooth import helper as helper_module
 from pi_jukebox.bluetooth.adapter import (
     BluezDevice,
@@ -12,7 +14,7 @@ from pi_jukebox.bluetooth.adapter import (
     safe_device_name,
     supports_a2dp_source,
 )
-from pi_jukebox.bluetooth.bluez import PiJukeboxAgent
+from pi_jukebox.bluetooth.bluez import ADAPTER, BluezAdapter, PiJukeboxAgent, media_track
 from pi_jukebox.bluetooth.broker import BluetoothBroker, BluetoothConflict
 from pi_jukebox.bluetooth.helper import HelperConfig
 from pi_jukebox.bluetooth.models import BluetoothPlaybackState, BluetoothStatus
@@ -93,7 +95,7 @@ class FakeAdapter:
         )
 
     async def device_name(self, path: str) -> str:
-        return next((item.name for item in self.devices if item.path == path), "Unknown phone")
+        return next((item.name for item in self.devices if item.path == path), "Unknown device")
 
     async def set_trusted(self, path: str, trusted: bool) -> None:
         assert trusted
@@ -134,7 +136,7 @@ def test_public_identifiers_and_names_do_not_expose_bluez_paths() -> None:
     assert len(identifier) == 16
     assert path not in identifier
     assert safe_device_name("  Alice\x00\nPhone  ") == "AlicePhone"
-    assert safe_device_name("") == "Unknown phone"
+    assert safe_device_name("") == "Unknown device"
     assert supports_a2dp_source(["0000110A-0000-1000-8000-00805F9B34FB"])
     assert not supports_a2dp_source(["0000110b-0000-1000-8000-00805f9b34fb"])
     assert not supports_a2dp_source("0000110a-0000-1000-8000-00805f9b34fb")
@@ -271,7 +273,7 @@ def test_first_pair_reconnects_profile_and_waits_for_a2dp_transport() -> None:
         broker = BluetoothBroker(adapter)
         await broker.start()
         await broker.activate()
-        broker.approved_paths.add(path)
+        broker.approved_paths[path] = float("inf")
 
         adapter.devices = [replace(adapter.devices[0], paired=True, connected=True)]
         status = await broker.status()
@@ -462,3 +464,90 @@ def test_inactive_mode_disconnects_only_audio_sources() -> None:
         await broker.close()
 
     run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["pin", "authorize"])
+def test_headless_pairing_with_delayed_audio_discovery(kind):
+    async def scenario():
+        path = "/org/bluez/hci0/dev_11_22_33_44_55_66"
+        adapter = FakeAdapter(
+            [device(path, "Vinyl", paired=False, trusted=False, audio_source_capable=False)]
+        )
+        broker = BluetoothBroker(adapter)
+        await broker.start()
+        await broker.start_pairing()
+        agent = PiJukeboxAgent(broker.authorize)
+        method = agent.request_pin_code if kind == "pin" else agent.request_authorization
+        pairing = asyncio.create_task(method.__wrapped__(agent, path))
+        await asyncio.sleep(0)
+        request = (await broker.status()).pending_pairing
+        assert request.kind == kind and request.passkey is None
+        await broker.confirm_pairing(request.id, True)
+        result = await pairing
+        assert result == ("0000" if kind == "pin" else None)
+        assert not adapter.pairable and not adapter.trusted
+        assert await broker.authorize(path, "service", None)
+        adapter.devices = [replace(adapter.devices[0], paired=True, audio_source_capable=True)]
+        assert (await broker.status()).devices[0].trusted
+        assert await broker.authorize(path, "service", None)
+        assert not await broker.authorize(path, "pin", None)
+        await broker.forget(public_device_id(path))
+        assert not await broker.authorize(path, "service", None)
+        await broker.close()
+
+    run(scenario())
+
+
+def test_bluez_cancel_and_unsolicited_untrusted_link():
+    async def scenario():
+        path = "/org/bluez/hci0/dev_11_22_33_44_55_66"
+        adapter = FakeAdapter([device(path, "Vinyl", paired=False, trusted=False)])
+        broker = BluetoothBroker(adapter)
+        await broker.start()
+        await broker.start_pairing()
+        pairing = asyncio.create_task(broker.authorize(path, "authorize", None))
+        await asyncio.sleep(0)
+        await broker.authorize("", "cancel", None)
+        assert not await pairing
+        await broker.cancel_pairing()
+        adapter.devices = [replace(adapter.devices[0], connected=True, paired=True)]
+        assert (await broker.status()).connected_device_id is None
+        assert path in adapter.disconnected and not adapter.trusted
+        await broker.close()
+
+    run(scenario())
+
+
+def test_connectable_for_pairing_only():
+    async def scenario():
+        adapter = BluezAdapter()
+        adapter.adapter_path = "/adapter"
+        adapter._managed_objects = AsyncMock(
+            return_value={"/adapter": {ADAPTER: {"Connectable": Variant("b", False)}}}
+        )
+        adapter._set = AsyncMock()
+        await adapter.set_pairing(True, 120)
+        await adapter.set_pairing(False, 120)
+        settings = [(args.args[2], args.args[3].value) for args in adapter._set.await_args_list]
+        assert settings.index(("Connectable", True)) < settings.index(("Discoverable", True))
+        assert settings[-3:] == [
+            ("Discoverable", False),
+            ("Pairable", False),
+            ("Connectable", False),
+        ]
+
+    run(scenario())
+
+
+def test_optional_avrcp_track_metadata():
+    assert media_track({}) is None
+    track = media_track(
+        {
+            "Track": Variant(
+                "a{sv}", {"Title": Variant("s", "Blue Moon"), "Duration": Variant("u", 123000)}
+            ),
+            "Position": Variant("u", 4300),
+        }
+    )
+    assert track.title == "Blue Moon" and track.artist is None
+    assert track.duration == 123 and track.position == 4.3

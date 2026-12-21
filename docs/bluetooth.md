@@ -1,6 +1,6 @@
 # Bluetooth receiver: design, migration and hardware test
 
-Version 0.6.0 makes the Raspberry Pi an A2DP receiver: a phone supplies audio,
+Version 0.6.0 makes the Raspberry Pi an A2DP receiver: an audio source supplies audio,
 and the existing PipeWire/WirePlumber session routes it to the Raspberry Pi DAC
 Pro. This is a hardware-test candidate until the migration and physical checks
 in this document pass. Windows development deliberately reports Bluetooth as
@@ -11,7 +11,7 @@ Version 0.6.1 corrects native dbus-fast agent signatures and documents the narro
 ## Boundaries and audio route
 
 ```text
-Phone -> BlueZ A2DP sink -> admin WirePlumber/PipeWire -> DAC Pro -> speakers
+A2DP source -> BlueZ A2DP sink -> admin WirePlumber/PipeWire -> DAC Pro -> speakers
 Browser -> FastAPI -> fixed Unix-socket protocol -> isolated BlueZ helper
 ```
 
@@ -26,9 +26,9 @@ identifiers and a fixed protocol vocabulary.
 The browser never receives a MAC address, BlueZ object path or local socket
 path. Device names are treated as untrusted display text. Pairability and
 discoverability are off at helper start, open together for at most 120 seconds,
-and close after cancellation, timeout or an accepted pairing. A phone becomes
-trusted only after touchscreen approval. Exactly one trusted phone may be
-connected through the app at a time, including when phones initiate their own
+and close after cancellation, timeout or an accepted pairing. A device becomes
+trusted only after touchscreen approval. Exactly one trusted source may be
+connected through the app at a time, including when sources initiate their own
 reconnects. Only remote devices advertising the A2DP Audio Source service (or
 presenting an established A2DP media transport) are manageable; keyboards,
 pointing devices, controllers and remote audio sinks remain outside the device
@@ -310,3 +310,17 @@ source routed to another sink. See [the visualiser guide](visualiser.md).
 MP3/FLAC browser support and Bluetooth codec behavior are separate. No claim of
 Bluetooth audio quality, codec coverage or RF reliability is made until these
 tests pass on the actual HAT, amplifier and speakers.
+
+## Headless sources in 0.6.22
+
+The receiver checks remote Audio Source UUID 110A or an established transport. There is no handset class filter. The inspected Pi advertises Audio Sink 110B and class 0x00440000 (no specific major/minor device type). A transmitter that scans only for a speaker class may ignore this Pi before the agent gets a request. The observed br-connection-unknown log was from a manual connection to a saved device. It does not establish a cause for the turntable.
+
+Open **Bluetooth → Pair New Device** first. Disconnect the current source and temporarily turn off other receivers the turntable remembers. Put the deck into Bluetooth **transmit** pairing mode near the Pi, following its manual. If necessary reset only the deck's remembered destination. Within 120 seconds look for the device name and approve promptly. A displayless Just Works device needs approval only on the Pi. Accept a legacy 0000 request only for a device whose manual specifies that PIN. For a numbered comparison, check both screens. Never accept an unrelated request. A named device with a flashing LED alone does not establish a compatible connection. Play a record and check Connected, Playing audio, the DAC and the simulator. Disconnect, reconnect and test Forget for that device. Verify a previously paired phone still works.
+
+The agent retains DisplayYesNo. It closes discovery and pairability on acceptance, cancellation or timeout. On adapters reporting Connectable off it tries to enable it during discovery and restores the previous off state on close. A short approval grace period allows delayed service discovery. Only a paired audio source can gain trust. An unsupported fixed PIN, an incompatible codec/profile, a BLE-only device or a transmitter choosing another nearby sink may still prevent pairing. See the [BlueZ agent](https://manpages.debian.org/trixie/bluez/org.bluez.Agent.5.en.html) and [adapter](https://manpages.debian.org/trixie/bluez/org.bluez.Adapter.5.en.html) interfaces.
+
+If no prompt appears, watch `journalctl -fu pi-jukebox-bluetooth.service` during a fresh attempt. Check `bluetoothctl show` for Audio Sink, Powered, Pairable and Discoverable. An absent sink calls for checking the existing WirePlumber session. No incoming request despite correct discovery can indicate selection by the transmitter before authentication. No track data is normal for vinyl. Where a connected source provides [BlueZ MediaPlayer1](https://manpages.debian.org/trixie/bluez/org.bluez.MediaPlayer.5.en.html) the API includes its optional track information.
+
+### Optional class compatibility test
+
+Only if the deck ignores a discoverable Pi with an advertised Audio Sink, try a speaker class as a separate administrator diagnostic. BlueZ exposes Class read-only. The unprivileged update cannot edit [BlueZ main.conf](https://github.com/bluez/bluez/blob/master/src/main.conf) or restart the system Bluetooth daemon. This is not required for ordinary A2DP sources. Stop playback and ripping, back up /etc/bluetooth/main.conf to a fresh name and use sudoedit to set one `Class = 0x000414` entry under [General] (Audio/Video loudspeaker). Preserve all other settings. Restart bluetooth.service, then pi-jukebox-app.service including its PartOf helper, and verify the lower class bits and Audio Sink again. Retest the deck. Restore the backup and restart those services if it does not help. Never clear /var/lib/bluetooth. This machine-level experiment has not been applied or tested on the installed jukebox.

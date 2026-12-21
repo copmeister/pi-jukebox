@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     bluetooth_enabled: bool = False
     bluetooth_socket_path: Path | None = None
     bluetooth_timeout_seconds: float = 2.0
+    external_port: int = 8765
+    external_analysis_enabled: bool = True
     visualiser_enabled: bool = True
     visualiser_bands: int = 24
     visualiser_levels: int = 16

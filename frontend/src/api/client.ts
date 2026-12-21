@@ -449,7 +449,14 @@ function isBluetoothStatus(value: unknown): value is BluetoothStatus {
         typeof device.paired === 'boolean' &&
         typeof device.trusted === 'boolean' &&
         typeof device.connected === 'boolean' &&
-        typeof device.audio_playing === 'boolean',
+        typeof device.audio_playing === 'boolean' &&
+        (device.track == null ||
+          (isRecord(device.track) &&
+            isNullableString(device.track.title) &&
+            isNullableString(device.track.album) &&
+            isNullableString(device.track.artist) &&
+            isNullableNumber(device.track.duration) &&
+            isNullableNumber(device.track.position))),
     ) &&
     (pending === null ||
       (isRecord(pending) &&
@@ -458,7 +465,7 @@ function isBluetoothStatus(value: unknown): value is BluetoothStatus {
         typeof pending.device_id === 'string' &&
         deviceId.test(pending.device_id) &&
         typeof pending.device_name === 'string' &&
-        ['confirm', 'authorize'].includes(String(pending.kind)) &&
+        ['confirm', 'authorize', 'pin'].includes(String(pending.kind)) &&
         (pending.passkey === null ||
           (typeof pending.passkey === 'string' &&
             /^\d{6}$/.test(pending.passkey))))) &&

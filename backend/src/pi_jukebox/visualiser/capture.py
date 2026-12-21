@@ -30,7 +30,7 @@ def pipewire_environment(base: Mapping[str, str] | None = None) -> dict[str, str
 
 
 class PipeWireMonitorCapture:
-    """Capture mono float PCM from the dynamically resolved default sink."""
+    """Capture stereo float PCM from the dynamically resolved default sink."""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -79,9 +79,9 @@ class PipeWireMonitorCapture:
                     "--rate",
                     str(self._settings.visualiser_sample_rate),
                     "--channels",
-                    "1",
+                    "2",
                     "--channel-map",
-                    "mono",
+                    "FL,FR",
                     "--format",
                     "f32",
                     "--raw",
@@ -100,7 +100,7 @@ class PipeWireMonitorCapture:
         process = self._process
         if process is None or process.stdout is None:
             raise AudioMonitorError("The audio monitor is not open.")
-        required = sample_count * np.dtype("<f4").itemsize
+        required = 2 * sample_count * np.dtype("<f4").itemsize
         if len(self._read_buffer) != required:
             self._read_buffer = bytearray(required)
         view = memoryview(self._read_buffer)
@@ -110,7 +110,7 @@ class PipeWireMonitorCapture:
             if not read:
                 raise AudioMonitorError("The audio output monitor stopped.")
             offset += read
-        return np.frombuffer(self._read_buffer, dtype="<f4")
+        return np.frombuffer(self._read_buffer, dtype="<f4").reshape(-1, 2)
 
     def close(self) -> None:
         process, self._process = self._process, None

@@ -92,3 +92,7 @@ Raspberry Pi that:
 
 The monitor observes the digital sink mix, not analogue amplifier or speaker
 behaviour, and cannot observe a future source routed to another sink.
+
+## External displays in 0.6.22
+
+One passive FL,FR capture supplies both the existing mono downmix for the LED analyser and optional stereo display analysis. Either SSE or a device audio subscription keeps capture alive. State-only clients require no capture. The display FFT, levels and onset estimator run only for audio subscriptions and share one latest frame across devices. See [device protocol](../EXTERNAL_DEVICE_API.md) for calibration, rates and limitations.

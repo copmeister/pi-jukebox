@@ -30,7 +30,7 @@ export function MiniPlayer({
         <div className="mini-player__details">
           <p className="eyebrow">Bluetooth receiver</p>
           <p className="mini-player__title">
-            {device?.name ?? 'Waiting for a phone'}
+            {device?.name ?? 'Waiting for a Bluetooth device'}
           </p>
           <small>{bluetooth.status.message}</small>
         </div>

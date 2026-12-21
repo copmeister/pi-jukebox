@@ -19,6 +19,8 @@ from pi_jukebox.cd.store import RipStore
 from pi_jukebox.config import Settings as AppSettings
 from pi_jukebox.config import get_settings
 from pi_jukebox.display.backlight import BacklightService
+from pi_jukebox.external.service import Devices
+from pi_jukebox.external.service import router as devices_router
 from pi_jukebox.library.deletion import AlbumDeletionService
 from pi_jukebox.library.scanner import LibraryScanner, ScanService
 from pi_jukebox.queue.database import QueueStore
@@ -74,11 +76,15 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         application.state.backlight_service = backlight_service
         application.state.visualiser_service = visualiser_service
         application.state.radio_metadata_service = radio_metadata_service
+        devices = Devices(application)
+        application.state.devices = devices
+        devices.start()
         cd_service.start()
         update_service.start()
         try:
             yield
         finally:
+            await devices.stop()
             backlight_service.wake()
             visualiser_service.stop()
             radio_metadata_service.close()
@@ -101,6 +107,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=["Accept-Ranges", "Content-Length", "Content-Range"],
     )
+    application.include_router(devices_router)
     application.include_router(api_router, prefix="/api")
     if settings.frontend_directory is not None:
         try:

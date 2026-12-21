@@ -1,3 +1,4 @@
+import { DeviceSettings } from '../external/DeviceSettings'
 import { useCallback, useEffect, useState } from 'react'
 import {
   ApiError,
@@ -365,6 +366,7 @@ export function SettingsScreen({ sleeping = false }: { sleeping?: boolean }) {
           this touchscreen.
         </p>
       </section>
+      {!sleeping && <DeviceSettings />}
     </div>
   )
 }

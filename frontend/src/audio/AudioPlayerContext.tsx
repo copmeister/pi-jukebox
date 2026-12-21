@@ -41,6 +41,8 @@ interface AudioPlayerValue {
   radioNowPlaying: RadioNowPlaying | null
   status: PlaybackStatus
   error: string | null
+  position: () => number
+  stopPlayback: () => void
   currentTime: number
   duration: number
   volume: number
@@ -236,10 +238,14 @@ export function AudioPlayerProvider({
   useEffect(() => {
     retryRadioRef.current = () => {
       const station = radioStationRef.current
-      if (sourceRef.current === 'radio' && station)
+      if (
+        sourceRef.current === 'radio' &&
+        station &&
+        !bluetooth?.status.mode_active
+      )
         attemptRadioPlayback(station, true)
     }
-  }, [attemptRadioPlayback])
+  }, [attemptRadioPlayback, bluetooth?.status.mode_active])
 
   useEffect(() => {
     if (source !== 'radio' || !radioStation || status !== 'playing') return
@@ -279,12 +285,13 @@ export function AudioPlayerProvider({
     if (!bluetooth) return
     bluetooth.registerLocalPause(() => {
       cancelPendingJukeboxStart()
+      clearRadioRetry()
       audioRef.current?.pause()
       if (currentItemRef.current || sourceRef.current === 'radio')
         setStatus('paused')
     })
     return () => bluetooth.registerLocalPause(null)
-  }, [bluetooth, cancelPendingJukeboxStart])
+  }, [bluetooth, cancelPendingJukeboxStart, clearRadioRetry])
 
   const setPresentationMode = useCallback((mode: PlaybackPresentation) => {
     presentationRef.current = mode
@@ -718,6 +725,7 @@ export function AudioPlayerProvider({
   const seek = useCallback((time: number) => {
     const audio = audioRef.current
     if (!audio || !Number.isFinite(time)) return
+    restoringRef.current = false
     const nextTime = Math.max(0, Math.min(time, safeDuration(audio) || time))
     audio.currentTime = nextTime
     setCurrentTime(nextTime)
@@ -748,6 +756,14 @@ export function AudioPlayerProvider({
       radioNowPlaying,
       status,
       error,
+      position: () => audioRef.current?.currentTime ?? currentTime,
+      stopPlayback: () => {
+        if (sourceRef.current === 'radio') return stopRadio()
+        if (currentItemRef.current) {
+          cancelPendingJukeboxStart()
+          restoreItem(currentItemRef.current)
+        }
+      },
       currentTime,
       duration,
       volume,
@@ -774,6 +790,8 @@ export function AudioPlayerProvider({
       toggleMute,
     }),
     [
+      cancelPendingJukeboxStart,
+      restoreItem,
       currentTime,
       currentTrack,
       duration,
