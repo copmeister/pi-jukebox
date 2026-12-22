@@ -123,8 +123,8 @@ const cdStatus = {
 }
 
 const updateStatus = {
-  installed_version: '0.6.23',
-  latest_version: '0.6.23',
+  installed_version: '0.6.24',
+  latest_version: '0.6.24',
   checking: false,
   installing: false,
   update_available: false,
@@ -457,7 +457,7 @@ describe('App catalogue interface', () => {
       screen.getByRole('heading', { name: 'Insert an audio CD' }),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(await screen.findByText('Pi Jukebox 0.6.23')).toBeInTheDocument()
+    expect(await screen.findByText('Pi Jukebox 0.6.24')).toBeInTheDocument()
   })
 
   it('shows clean disc headings for a genuinely multi-disc album', async () => {
@@ -960,7 +960,7 @@ describe('App catalogue interface', () => {
     expect(await screen.findByText('Vinyl Deck')).toBeInTheDocument()
     expect(screen.getByText(/Use legacy PIN 0000/)).toBeInTheDocument()
     expect(screen.getByText('Pair a device')).toBeInTheDocument()
-    expect(screen.getByText('Find audio sources')).toBeInTheDocument()
+    expect(screen.getByText('Trusted devices')).toBeInTheDocument()
   })
 
   it('pauses local playback for Bluetooth and keeps the local queue item paused', async () => {

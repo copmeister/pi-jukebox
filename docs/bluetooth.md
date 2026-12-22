@@ -311,17 +311,6 @@ MP3/FLAC browser support and Bluetooth codec behavior are separate. No claim of
 Bluetooth audio quality, codec coverage or RF reliability is made until these
 tests pass on the actual HAT, amplifier and speakers.
 
-## Turntable search and recovery in 0.6.23
-
-1. Disconnect the phone in Bluetooth. Keep other receivers the deck remembers switched off during the test. Start the Air LP flashing blue.
-2. If **CSR Audio Dongle** is saved, tap **Pair Again** beside it. Otherwise tap **Search** and choose **Pair** beside the matching result. Search uses Classic Bluetooth for up to 120 seconds. For normal phone pairing, **Pair New Device** still works.
-3. Approve only the matching request. Leave the deck switched on and give it time to reopen its own audio connection. Avoid tapping Connect while it negotiates. Play a record and check for **Playing audio** and sound from the speakers.
-4. Use **Cancel Pairing** to stop. A missing key can be retried without deleting the saved device or other pairings. Test a phone, disconnect it and repeat the turntable test after a power cycle.
-
-A nearby entry needs a scan signal and either the Audio Source profile or a recognised transmitter name with no advertised profiles yet. A name alone never grants trust. Ordinary new audio sources use BlueZ Pair. For a selected transmitter or saved device the helper returns the address only to the UID-checked app over its private socket. The app validates the address and invokes the Pi's existing `/usr/bin/sdptool browse` with fixed arguments and no shell. This bounded service query can prompt a transmitter to negotiate pairing. Only a confirmed paired audio source gains trust. Neither the command nor its output is exposed to the browser. The helper remains restricted to Unix sockets.
-
-Bluetooth mode keeps the receiver connectable for incoming audio after discovery ends. A BlueZ daemon restart invalidates its pairing agent, so the helper exits for systemd to register it again. Reopen Bluetooth if that happens. This cannot correct firmware incompatibilities or a BlueZ crash during codec negotiation. The update leaves system settings, Bluetooth caches and audio routing alone.
-
 ## Headless sources in 0.6.22
 
 The receiver checks remote Audio Source UUID 110A or an established transport. There is no handset class filter. The inspected Pi advertises Audio Sink 110B and class 0x00440000 (no specific major/minor device type). A transmitter that scans only for a speaker class may ignore this Pi before the agent gets a request. The observed br-connection-unknown log was from a manual connection to a saved device. It does not establish a cause for the turntable.
@@ -334,4 +323,4 @@ If no prompt appears, watch `journalctl -fu pi-jukebox-bluetooth.service` during
 
 ### Optional class compatibility test
 
-Only if the deck ignores a discoverable Pi with an advertised Audio Sink, try a speaker class as a separate administrator diagnostic. BlueZ exposes Class read-only. The unprivileged update cannot edit [BlueZ main.conf](https://github.com/bluez/bluez/blob/master/src/main.conf) or restart the system Bluetooth daemon. This is not required for ordinary A2DP sources. Stop playback and ripping, back up /etc/bluetooth/main.conf to a fresh name and use sudoedit to set one `Class = 0x000414` entry under [General] (Audio/Video loudspeaker). Preserve all other settings. Restart bluetooth.service, then pi-jukebox-app.service including its PartOf helper, and verify the lower class bits and Audio Sink again. Retest the deck. Restore the backup and restart those services if it does not help. Never clear /var/lib/bluetooth. The Air LP test Pi already has this class and `JustWorksRepairing = confirm`. The updater does not change these settings.
+Only if the deck ignores a discoverable Pi with an advertised Audio Sink, try a speaker class as a separate administrator diagnostic. BlueZ exposes Class read-only. The unprivileged update cannot edit [BlueZ main.conf](https://github.com/bluez/bluez/blob/master/src/main.conf) or restart the system Bluetooth daemon. This is not required for ordinary A2DP sources. Stop playback and ripping, back up /etc/bluetooth/main.conf to a fresh name and use sudoedit to set one `Class = 0x000414` entry under [General] (Audio/Video loudspeaker). Preserve all other settings. Restart bluetooth.service, then pi-jukebox-app.service including its PartOf helper, and verify the lower class bits and Audio Sink again. Retest the deck. Restore the backup and restart those services if it does not help. Never clear /var/lib/bluetooth. This machine-level experiment has not been applied or tested on the installed jukebox.

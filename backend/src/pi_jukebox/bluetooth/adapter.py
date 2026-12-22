@@ -37,8 +37,6 @@ class BluezDevice:
     audio_playing: bool
     audio_source_capable: bool
     track: BluetoothTrack | None = None
-    nearby: bool = False
-    transmitter: bool = False
 
 
 @dataclass(frozen=True, slots=True)

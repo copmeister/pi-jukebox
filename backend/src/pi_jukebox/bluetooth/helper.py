@@ -126,17 +126,7 @@ class BluetoothHelperServer:
                     if key not in {"protocol", "action"}
                 }
                 response = await self.broker.perform(request["action"], parameters)
-                payload = success_response(response)
-                # Only the local, UID-checked application can run the SDP utility.
-                # This private field never becomes part of BluetoothStatus.
-                if (
-                    request["action"] == "probe"
-                    and self.broker.probe_address
-                    and self.broker.selected
-                    and self.broker.selected.id == parameters["device_id"]
-                ):
-                    payload["probe_address"] = self.broker.probe_address
-                await self._reply(writer, payload)
+                await self._reply(writer, success_response(response))
             except (UnicodeError, json.JSONDecodeError, BluetoothProtocolError) as exc:
                 await self._reply(writer, error_response(str(exc), code="invalid"))
             except BluetoothConflict as exc:
@@ -180,9 +170,8 @@ async def run(config_path: Path) -> None:
     from pi_jukebox.bluetooth.bluez import BluezAdapter
 
     config = HelperConfig.load(config_path)
-    adapter = BluezAdapter()
     broker = BluetoothBroker(
-        adapter,
+        BluezAdapter(),
         alias=config.alias,
         pairing_timeout_seconds=config.pairing_timeout_seconds,
     )
@@ -192,14 +181,9 @@ async def run(config_path: Path) -> None:
     loop = asyncio.get_running_loop()
     for caught_signal in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(caught_signal, stop.set)
-    watchers = [asyncio.create_task(event.wait()) for event in (stop, adapter.owner_lost)]
     try:
-        await asyncio.wait(watchers, return_when=asyncio.FIRST_COMPLETED)
-        if not stop.is_set():
-            raise RuntimeError("BlueZ restarted. Restarting the pairing agent via systemd.")
+        await stop.wait()
     finally:
-        for watcher in watchers:
-            watcher.cancel()
         await helper.close()
 
 

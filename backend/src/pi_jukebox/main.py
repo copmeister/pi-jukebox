@@ -84,7 +84,6 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            bluetooth_service.close()
             await devices.stop()
             backlight_service.wake()
             visualiser_service.stop()
