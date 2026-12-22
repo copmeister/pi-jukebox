@@ -40,6 +40,8 @@ Version 0.6.21 shortens the continuous Volume Down minimum-resync gesture from 1
 
 Version 0.6.22 extends touchscreen-approved Bluetooth pairing to headless A2DP sources and adds optional local Wi-Fi displays and controls, stereo levels, spectrum and estimated tempo. Open Settings → External devices → Manage devices to enable access and see the simulator URL. See [External device API v1](EXTERNAL_DEVICE_API.md) and [Pi deployment](docs/pi-deployment.md#upgrading-from-0621).
 
+Version 0.6.23 adds Bluetooth **Search** and **Pair Again** for turntables such as the ION Air LP. Select **CSR Audio Dongle** while the deck is flashing blue and approve the matching request. See [Bluetooth pairing and recovery](docs/bluetooth.md#turntable-search-and-recovery-in-0623).
+
 The display target is the official 7-inch Raspberry Pi Touch Display 2 in landscape at its native 1280×720 resolution. The interface provides persistent Standard, Large and Extra Large display modes for that physical screen, with natural touch scrolling and hidden kiosk scrollbars.
 
 ## What you need on Windows

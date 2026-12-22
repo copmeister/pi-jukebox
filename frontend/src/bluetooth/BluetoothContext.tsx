@@ -18,6 +18,8 @@ import {
   getBluetoothStatus,
   respondToBluetoothPairing,
   startBluetoothPairing,
+  searchBluetoothSources,
+  pairBluetoothSource,
 } from '../api/client'
 import type { BluetoothStatus } from '../api/types'
 
@@ -49,6 +51,8 @@ interface BluetoothValue {
   activate: () => Promise<boolean>
   deactivate: () => Promise<boolean>
   startPairing: () => Promise<boolean>
+  search: () => Promise<boolean>
+  pair: (deviceId: string) => Promise<boolean>
   cancelPairing: () => Promise<boolean>
   respondToPairing: (requestId: string, accept: boolean) => Promise<boolean>
   connect: (deviceId: string) => Promise<boolean>
@@ -82,6 +86,7 @@ export function BluetoothProvider({ children }: { children: ReactNode }) {
   const applyStatus = useCallback((next: BluetoothStatus) => {
     statusRef.current = next
     setStatus(next)
+    if (next.state === 'audio_playing') setError(null)
   }, [])
 
   const loadStatus = useCallback(
@@ -167,6 +172,8 @@ export function BluetoothProvider({ children }: { children: ReactNode }) {
       activate: () => mutate(activateBluetooth, true),
       deactivate: () => mutate(deactivateBluetooth),
       startPairing: () => mutate(startBluetoothPairing, true),
+      search: () => mutate(searchBluetoothSources, true),
+      pair: (id) => mutate(() => pairBluetoothSource(id), true),
       cancelPairing: () => mutate(cancelBluetoothPairing),
       respondToPairing: (requestId, accept) =>
         mutate(() => respondToBluetoothPairing(requestId, accept)),

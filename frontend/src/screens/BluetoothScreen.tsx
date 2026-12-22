@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import type { BluetoothDevice } from '../api/types'
 import { useBluetooth } from '../bluetooth/BluetoothContext'
 import { ScreenState } from '../components/ScreenState'
@@ -11,6 +11,16 @@ export function BluetoothScreen() {
   const bluetooth = useBluetooth()
   const { status } = bluetooth
   const [forgetDevice, setForgetDevice] = useState<BluetoothDevice | null>(null)
+  const statusCard = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (
+      status.pending_pairing?.id ||
+      status.connecting_id ||
+      status.action_error
+    ) {
+      statusCard.current?.scrollIntoView?.({ block: 'start' })
+    }
+  }, [status.pending_pairing?.id, status.connecting_id, status.action_error])
 
   if (bluetooth.loading && !status.available) {
     return (
@@ -51,6 +61,9 @@ export function BluetoothScreen() {
     (device) => device.paired && device.trusted,
   )
   const pending = status.pending_pairing
+  const busy = bluetooth.mutating || !!pending || !!status.connecting_id
+  const connected = !!status.connected_device_id
+  const nearby = status.nearby ?? []
 
   return (
     <div className="screen bluetooth-screen">
@@ -74,7 +87,11 @@ export function BluetoothScreen() {
         </button>
       </div>
 
-      <section className="bluetooth-status-card" aria-live="polite">
+      <section
+        ref={statusCard}
+        className="bluetooth-status-card"
+        aria-live="polite"
+      >
         <span
           className={`bluetooth-state-dot is-${status.state}`}
           aria-hidden="true"
@@ -91,6 +108,11 @@ export function BluetoothScreen() {
         </p>
       ) : null}
 
+      {status.action_error ? (
+        <p className="bluetooth-error" role="alert">
+          {status.action_error}
+        </p>
+      ) : null}
       {pending ? (
         <section className="bluetooth-pairing-confirmation" role="alertdialog">
           <div>
@@ -156,7 +178,7 @@ export function BluetoothScreen() {
               <button
                 type="button"
                 className="primary-button"
-                disabled={bluetooth.mutating}
+                disabled={busy}
                 onClick={() => void bluetooth.startPairing()}
               >
                 Pair New Device
@@ -167,15 +189,44 @@ export function BluetoothScreen() {
 
         <section className="bluetooth-card">
           <div>
-            <p className="eyebrow">Trusted devices</p>
-            <h2>{trustedDevices.length || 'None yet'}</h2>
+            <p className="eyebrow">Find audio sources</p>
+            <h2>{status.searching ? 'Searching…' : 'Turntable'}</h2>
             <p>
-              Only devices accepted on this touchscreen are remembered and may
-              reconnect.
+              {connected
+                ? 'Disconnect the current source before searching.'
+                : 'Start the Air LP flashing blue. Look for CSR Audio Dongle. If already saved, use Pair Again.'}
             </p>
           </div>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy || connected || status.searching}
+            onClick={() => void bluetooth.search()}
+          >
+            Search
+          </button>
         </section>
       </div>
+
+      {status.searching && !pending ? (
+        <section className="bluetooth-devices" aria-labelledby="nearby-title">
+          <h2 id="nearby-title">Nearby audio sources</h2>
+          {!nearby.length ? <p>Waiting for a source in pairing mode…</p> : null}
+          {nearby.map((source) => (
+            <article className="bluetooth-device" key={source.id}>
+              <strong>{source.name}</strong>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={busy || connected}
+                onClick={() => void bluetooth.pair(source.id)}
+              >
+                {source.saved ? 'Pair Again' : 'Pair'}
+              </button>
+            </article>
+          ))}
+        </section>
+      ) : null}
 
       {trustedDevices.length ? (
         <section className="bluetooth-devices" aria-labelledby="devices-title">
@@ -198,7 +249,7 @@ export function BluetoothScreen() {
                   className={
                     device.connected ? 'secondary-button' : 'primary-button'
                   }
-                  disabled={bluetooth.mutating}
+                  disabled={busy || status.pairable}
                   onClick={() =>
                     void (device.connected
                       ? bluetooth.disconnect(device.id)
@@ -207,10 +258,20 @@ export function BluetoothScreen() {
                 >
                   {device.connected ? 'Disconnect' : 'Connect'}
                 </button>
+                {!device.connected && !connected && !status.searching ? (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() => void bluetooth.pair(device.id)}
+                  >
+                    Pair Again
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="secondary-button danger-button"
-                  disabled={bluetooth.mutating}
+                  disabled={busy || status.pairable}
                   onClick={() => setForgetDevice(device)}
                 >
                   Forget

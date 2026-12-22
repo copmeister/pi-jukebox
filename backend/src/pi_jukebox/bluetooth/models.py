@@ -48,6 +48,13 @@ class BluetoothPairingRequest(BaseModel):
     passkey: str | None = Field(default=None, pattern=r"^\d{6}$")
 
 
+class NearbySource(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str = Field(pattern=r"^[0-9a-f]{16}$")
+    name: str = Field(min_length=1, max_length=80)
+    saved: bool
+
+
 class BluetoothStatus(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -60,6 +67,10 @@ class BluetoothStatus(BaseModel):
     pairing_seconds_remaining: int = Field(ge=0, le=600)
     connected_device_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
     devices: list[BluetoothDevice]
+    searching: bool = False
+    nearby: list[NearbySource] = Field(default_factory=list, max_length=12)
+    connecting_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+    action_error: str | None = Field(default=None, max_length=240)
     pending_pairing: BluetoothPairingRequest | None
     message: str = Field(min_length=1, max_length=240)
 
