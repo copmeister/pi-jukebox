@@ -64,23 +64,6 @@ def deactivate_bluetooth(
     return _mutate(request, "deactivate", action)
 
 
-@router.post("/search", response_model=BluetoothStatus)
-def search(
-    request: Request,
-    action: Annotated[str | None, Header(alias="X-Pi-Jukebox-Action")] = None,
-) -> BluetoothStatus:
-    return _mutate(request, "search", action)
-
-
-@router.post("/devices/{device_id}/pair", response_model=BluetoothStatus)
-def pair_source(
-    device_id: Annotated[str, Path(pattern=r"^[0-9a-f]{16}$")],
-    request: Request,
-    action: Annotated[str | None, Header(alias="X-Pi-Jukebox-Action")] = None,
-) -> BluetoothStatus:
-    return _mutate(request, "probe", action, device_id=device_id)
-
-
 @router.post("/pairing/start", response_model=BluetoothStatus)
 def start_pairing(
     request: Request,

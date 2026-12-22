@@ -436,22 +436,6 @@ function isBluetoothStatus(value: unknown): value is BluetoothStatus {
     typeof value.discoverable === 'boolean' &&
     typeof value.pairable === 'boolean' &&
     isNumber(value.pairing_seconds_remaining) &&
-    (value.searching === undefined || typeof value.searching === 'boolean') &&
-    (value.action_error === undefined ||
-      isNullableString(value.action_error)) &&
-    (value.connecting_id == null ||
-      (typeof value.connecting_id === 'string' &&
-        deviceId.test(value.connecting_id))) &&
-    (value.nearby === undefined ||
-      (Array.isArray(value.nearby) &&
-        value.nearby.every(
-          (item) =>
-            isRecord(item) &&
-            typeof item.id === 'string' &&
-            deviceId.test(item.id) &&
-            typeof item.name === 'string' &&
-            typeof item.saved === 'boolean',
-        ))) &&
     (value.connected_device_id === null ||
       (typeof value.connected_device_id === 'string' &&
         deviceId.test(value.connected_device_id))) &&
@@ -715,18 +699,6 @@ export function activateBluetooth(): Promise<BluetoothStatus> {
 
 export function deactivateBluetooth(): Promise<BluetoothStatus> {
   return bluetoothAction('/bluetooth/deactivate')
-}
-
-export function searchBluetoothSources(): Promise<BluetoothStatus> {
-  return bluetoothAction('/bluetooth/search')
-}
-
-export function pairBluetoothSource(
-  deviceId: string,
-): Promise<BluetoothStatus> {
-  return bluetoothAction(
-    `/bluetooth/devices/${encodeURIComponent(deviceId)}/pair`,
-  )
 }
 
 export function startBluetoothPairing(): Promise<BluetoothStatus> {
