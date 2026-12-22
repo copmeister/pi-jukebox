@@ -284,6 +284,10 @@ export interface BluetoothStatus {
   pairing_seconds_remaining: number
   connected_device_id: string | null
   devices: BluetoothDevice[]
+  searching?: boolean
+  nearby?: { id: string; name: string; saved: boolean }[]
+  connecting_id?: string | null
+  action_error?: string | null
   pending_pairing: BluetoothPairingRequest | null
   message: string
 }

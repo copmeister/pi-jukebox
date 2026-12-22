@@ -1975,8 +1975,20 @@ h2 {
   letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
 }
+.bluetooth-card,
+.bluetooth-device,
+.bluetooth-pairing-confirmation {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.bluetooth-card > div:first-child,
+.bluetooth-device > div:first-child,
+.bluetooth-pairing-confirmation > div:first-child {
+  flex: 1 1 150px;
+}
 .bluetooth-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

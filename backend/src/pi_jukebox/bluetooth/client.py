@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +25,9 @@ class BluetoothHelperClient:
         self.socket_path = socket_path
         self.timeout_seconds = timeout_seconds
 
-    def request(self, action: str, **parameters: Any) -> BluetoothStatus:
+    def request(
+        self, action: str, *, on_probe: Callable[[str], None] | None = None, **parameters: Any
+    ) -> BluetoothStatus:
         request = validate_request({"protocol": PROTOCOL_VERSION, "action": action, **parameters})
         if self.socket_path is None:
             raise BluetoothHelperError(
@@ -55,4 +59,16 @@ class BluetoothHelperClient:
             raise BluetoothProtocolError(
                 "The Bluetooth helper returned an invalid response."
             ) from exc
+        if action == "probe" and isinstance(payload, dict) and "probe_address" in payload:
+            address = payload.pop("probe_address")
+            result = parse_response(payload)
+            if (
+                not isinstance(address, str)
+                or not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", address)
+                or result.connecting_id != parameters["device_id"]
+                or not on_probe
+            ):
+                raise BluetoothProtocolError("Invalid Bluetooth search result.")
+            on_probe(address)
+            return result
         return parse_response(payload)

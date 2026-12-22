@@ -85,6 +85,15 @@ class FakeAdapter:
         self.discoverable = enabled
         self.pairing_changes.append(enabled)
 
+    async def listen(self, enabled: bool) -> None:
+        self.listening = enabled
+
+    async def discover(self, enabled: bool) -> None:
+        self.scanning = enabled
+
+    async def pair(self, path: str) -> None:
+        self.pair_path = path
+
     async def snapshot(self) -> BluezSnapshot:
         return BluezSnapshot(
             alias=self.alias,
@@ -264,7 +273,7 @@ def test_connect_switches_one_trusted_phone_and_deactivate_disconnects_it() -> N
     run(scenario())
 
 
-def test_first_pair_reconnects_profile_and_waits_for_a2dp_transport() -> None:
+def test_incoming_pair_preserves_existing_connection() -> None:
     async def scenario() -> None:
         path = "/org/bluez/hci0/dev_12_34_56_78_90_AB"
         adapter = FakeAdapter(
@@ -279,8 +288,8 @@ def test_first_pair_reconnects_profile_and_waits_for_a2dp_transport() -> None:
         status = await broker.status()
 
         assert adapter.trusted == [path]
-        assert adapter.connected == [path]
-        assert adapter.transport_waits == [path]
+        assert not adapter.connected
+        assert not adapter.transport_waits
         assert status.connected_device_id == public_device_id(path)
         await broker.close()
 
@@ -551,3 +560,135 @@ def test_optional_avrcp_track_metadata():
     )
     assert track.title == "Blue Moon" and track.artist is None
     assert track.duration == 123 and track.position == 4.3
+
+
+def test_air_lp_search_only_probes_the_selected_device_and_waits_for_incoming_audio():
+    async def scenario():
+        path = "/org/bluez/hci0/dev_11_22_33_44_55_66"
+        raw = BluezAdapter()
+        raw.adapter_path = "/org/bluez/hci0"
+        interface = AsyncMock()
+        raw._interface = AsyncMock(return_value=interface)
+        raw._managed_objects = AsyncMock(
+            return_value={
+                raw.adapter_path: {ADAPTER: {}},
+                path: {
+                    "org.bluez.Device1": {
+                        "Name": Variant("s", "CSR Audio Dongle"),
+                        "RSSI": Variant("n", -32),
+                    }
+                },
+            }
+        )
+        await raw.discover(True)
+        interface.call_start_discovery.assert_awaited_once()
+        assert interface.call_set_discovery_filter.await_args.args[0]["Transport"].value == "bredr"
+        deck = (await raw.snapshot()).devices[0]
+        assert deck.transmitter and deck.nearby and not deck.audio_source_capable
+        await raw.discover(False)
+        interface.call_stop_discovery.assert_awaited_once()
+        assert not (await raw.snapshot()).devices[0].nearby
+        other = replace(
+            device("/other", "Keyboard", paired=False, trusted=False, audio_source_capable=False),
+            nearby=True,
+        )
+        adapter = FakeAdapter([deck, other])
+        broker = BluetoothBroker(adapter)
+        await broker.start()
+        with pytest.raises(BluetoothConflict):
+            await broker.probe(deck.id)
+        state = await broker.perform("search", {})
+        assert state.searching and adapter.scanning and not state.devices
+        assert [s.id for s in state.nearby] == [deck.id]
+        with pytest.raises(BluetoothConflict):
+            await broker.probe(other.id)
+        state = await broker.perform("probe", {"device_id": deck.id})
+        assert not adapter.scanning and state.connecting_id == deck.id
+        assert broker.probe_address == "11:22:33:44:55:66"
+        assert broker.probe_address not in state.model_dump_json()
+        assert not await broker.authorize(other.path, "authorize", None)
+        prompt = asyncio.create_task(broker.authorize(path, "authorize", None))
+        await asyncio.sleep(0)
+        request = (await broker.status()).pending_pairing
+        await broker.confirm_pairing(request.id, True)
+        assert await prompt and not adapter.pairable and not adapter.trusted
+        adapter.devices = [replace(deck, paired=True, audio_source_capable=True)]
+        await broker.status()
+        await asyncio.sleep(0)
+        assert adapter.trusted == [path] and not adapter.connected
+        adapter.devices = [replace(adapter.devices[0], connected=True, audio_playing=True)]
+        assert (await broker.status()).state == BluetoothPlaybackState.AUDIO_PLAYING
+        await broker.close()
+
+    run(scenario())
+
+
+def test_pair_again_after_key_loss_preserves_bonds_and_cancel_stops_search():
+    async def scenario():
+        deck = device("/org/bluez/hci0/dev_11_22_33_44_55_66", "CSR Audio Dongle")
+        phone = device("/phone", "Phone", connected=True)
+        adapter = FakeAdapter([deck, phone])
+        broker = BluetoothBroker(adapter)
+        with pytest.raises(BluetoothConflict):
+            await broker.start_pairing(search=True)
+        with pytest.raises(BluetoothConflict):
+            await broker.probe(deck.id)
+        assert not adapter.disconnected
+        await broker.disconnect(phone.id)
+        adapter.connect = AsyncMock(side_effect=RuntimeError("br-connection-key-missing"))
+        assert "Pair Again" in (await broker.connect(deck.id)).action_error
+        state = await broker.probe(deck.id)
+        assert state.pairable and state.connecting_id == deck.id and not state.action_error
+        state = await broker.perform("probe_failed", {"device_id": deck.id})
+        assert "No reply" in state.action_error and not state.pairable
+        await broker.start_pairing(search=True)
+        await broker.cancel_pairing()
+        assert not adapter.scanning and not broker.probe_address
+        await broker.start_pairing(search=True)
+        await broker.deactivate()
+        assert not adapter.scanning and not adapter.listening and not adapter.forgotten
+        assert len(adapter.devices) == 2
+
+    run(scenario())
+
+
+def test_selected_advertised_source_can_pair_without_blocking_helper():
+    async def scenario():
+        source = replace(device("/phone", "Phone", paired=False, trusted=False), nearby=True)
+        adapter = FakeAdapter([source])
+        broker = BluetoothBroker(adapter)
+        await broker.start_pairing(search=True)
+        await broker.probe(source.id)
+        await asyncio.sleep(0)
+        assert adapter.pair_path == source.path and not broker.probe_address
+        adapter.devices = [replace(source, paired=True, connected=True)]
+        assert (await broker.status()).devices[0].trusted
+        await broker.close()
+
+    run(scenario())
+
+
+def test_search_expires_and_rejects_stale_results():
+    async def scenario():
+        source = replace(device("/phone", "Phone", paired=False, trusted=False), nearby=True)
+        adapter = FakeAdapter([source])
+        broker = BluetoothBroker(adapter, pairing_timeout_seconds=1)
+        await broker.start_pairing(search=True)
+        await asyncio.sleep(1.05)
+        state = await broker.status()
+        assert not state.nearby and not adapter.scanning and not adapter.pairable
+        assert "timed out" in state.action_error
+        with pytest.raises(BluetoothConflict):
+            await broker.probe(source.id)
+        await broker.close()
+
+    run(scenario())
+
+
+def test_bluez_restart_signals_agent_reregistration_only_on_owner_loss():
+    adapter = BluezAdapter()
+    adapter._owner_changed("org.example", ":1.5", "")
+    adapter._owner_changed("org.bluez", "", ":1.6")
+    assert not adapter.owner_lost.is_set()
+    adapter._owner_changed("org.bluez", ":1.6", "")
+    assert adapter.owner_lost.is_set()

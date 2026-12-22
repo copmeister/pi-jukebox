@@ -91,6 +91,8 @@ The browser never receives GitHub credentials, release URLs, filesystem destinat
 | `GET /api/bluetooth/status` | Safe availability, receiver state, pairing window, eligible trusted A2DP audio sources and pending touchscreen confirmation. |
 | `POST /api/bluetooth/activate` | Pause local presentation and make trusted-device connections available. |
 | `POST /api/bluetooth/deactivate` | Disconnect device audio, cancel pairing and return to local mode. |
+| `POST /api/bluetooth/search` | Open a 120-second Classic Bluetooth search with no other source connected. Status shows `searching`, `nearby` (opaque ID, name and saved flag), `connecting_id` and `action_error`. |
+| `POST /api/bluetooth/devices/{device_id}/pair` | Select a nearby source during search or renew a saved trusted source. Any confirmation still goes to the touchscreen. |
 | `POST /api/bluetooth/pairing/start` | Open the bounded 120-second discoverable/pairable window. |
 | `POST /api/bluetooth/pairing/cancel` | Close pairing and reject a pending confirmation. |
 | `POST /api/bluetooth/pairing/{request_id}/accept` | Accept the exact live touchscreen confirmation. |

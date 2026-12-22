@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from dbus_fast import BusType, DBusError, Variant
@@ -148,6 +150,13 @@ class BluezAdapter:
         self.authorize: PairingAuthorizer | None = None
         self.agent: PiJukeboxAgent | None = None
         self._restore_connectable = False
+        self._scanning = False
+        self._listening = False
+        self.owner_lost = asyncio.Event()
+
+    def _owner_changed(self, name: str, old_owner: str, new_owner: str) -> None:
+        if name == BLUEZ_SERVICE and old_owner and old_owner != new_owner:
+            self.owner_lost.set()
 
     def set_authorizer(self, authorize: PairingAuthorizer) -> None:
         self.authorize = authorize
@@ -178,6 +187,13 @@ class BluezAdapter:
         from dbus_fast.aio import MessageBus
 
         self.bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+        # A restarted daemon forgets all agent registrations. Signal our
+        # supervisor so the normal clean startup registers the new agent.
+        daemon = "org.freedesktop.DBus"
+        path = "/org/freedesktop/DBus"
+        node = await self.bus.introspect(daemon, path)
+        dbus = self.bus.get_proxy_object(daemon, path, node).get_interface(daemon)
+        dbus.on_name_owner_changed(self._owner_changed)
         managed = await self._managed_objects()
         adapters = sorted(path for path, values in managed.items() if ADAPTER in values)
         if len(adapters) != 1:
@@ -219,6 +235,44 @@ class BluezAdapter:
         self.bus = None
         self.adapter_path = None
 
+    async def _ensure_connectable(self, adapter: dict) -> None:
+        if self.adapter_path and _value(adapter, "Connectable") is False:
+            try:
+                await self._set(self.adapter_path, ADAPTER, "Connectable", Variant("b", True))
+                self._restore_connectable = True
+            except DBusError as exc:
+                LOGGER.warning("Using BlueZ connectability defaults: %s", exc.type)
+
+    async def listen(self, enabled: bool) -> None:
+        self._listening = enabled
+        if enabled and self.adapter_path:
+            await self._ensure_connectable(
+                (await self._managed_objects())[self.adapter_path][ADAPTER]
+            )
+
+    async def discover(self, enabled: bool) -> None:
+        if self._scanning == enabled or not self.adapter_path:
+            return
+        adapter = await self._interface(self.adapter_path, ADAPTER)
+        if enabled:
+            await adapter.call_set_discovery_filter({"Transport": Variant("s", "bredr")})
+            await adapter.call_start_discovery()
+        else:
+            try:
+                await adapter.call_stop_discovery()
+            except DBusError as exc:
+                LOGGER.warning("Discovery already stopped: %s", exc.type)
+        self._scanning = enabled
+
+    async def pair(self, path: str) -> None:
+        device = await self._interface(path, DEVICE)
+        try:
+            await device.call_pair()
+        except asyncio.CancelledError:
+            with suppress(DBusError):
+                await device.call_cancel_pairing()
+            raise
+
     async def set_pairing(self, enabled: bool, timeout_seconds: int) -> None:
         if self.adapter_path is None:
             raise RuntimeError("The Bluetooth adapter is unavailable.")
@@ -234,13 +288,7 @@ class BluezAdapter:
             )
             if not sink:
                 LOGGER.warning("No Audio Sink advertised. Check the WirePlumber session.")
-            if _value(adapter, "Connectable") is False:
-                LOGGER.info("Enabling incoming connections for discovery")
-                try:
-                    await self._set(self.adapter_path, ADAPTER, "Connectable", Variant("b", True))
-                    self._restore_connectable = True
-                except DBusError as exc:
-                    LOGGER.warning("Using BlueZ discoverability defaults: %s", exc.type)
+            await self._ensure_connectable(adapter)
             await self._set(
                 self.adapter_path, ADAPTER, "PairableTimeout", Variant("u", timeout_seconds)
             )
@@ -255,7 +303,11 @@ class BluezAdapter:
         else:
             await self._set(self.adapter_path, ADAPTER, "Discoverable", Variant("b", False))
             await self._set(self.adapter_path, ADAPTER, "Pairable", Variant("b", False))
-            if self._restore_connectable:
+            if self._listening:
+                await self._ensure_connectable(
+                    (await self._managed_objects())[self.adapter_path][ADAPTER]
+                )
+            elif self._restore_connectable:
                 self._restore_connectable = False
                 await self._set(self.adapter_path, ADAPTER, "Connectable", Variant("b", False))
 
@@ -288,12 +340,25 @@ class BluezAdapter:
             properties = values.get(DEVICE)
             if properties is None:
                 continue
+            # BlueZ falls back to a hyphenated MAC address as Alias.
+            name = safe_device_name(_value(properties, "Alias") or _value(properties, "Name"))
+            if re.fullmatch(r"(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", name):
+                name = "Unknown device"
+            # Some displayless transmitters report class zero and no SDP UUIDs
+            # until queried. This is a discovery hint only, never a trust decision.
+            transmitter = bool(
+                re.search(r"\b(csr audio dongle|air[ -]?lp|turntable|record player)\b", name, re.I)
+            )
             devices.append(
                 BluezDevice(
                     path=path,
                     id=public_device_id(path),
-                    name=safe_device_name(
-                        _value(properties, "Alias") or _value(properties, "Name")
+                    name=name,
+                    nearby=self._scanning and "RSSI" in properties,
+                    transmitter=transmitter
+                    and (
+                        not _value(properties, "UUIDs", [])
+                        or supports_a2dp_source(_value(properties, "UUIDs", []))
                     ),
                     paired=bool(_value(properties, "Paired", False)),
                     trusted=bool(_value(properties, "Trusted", False)),
